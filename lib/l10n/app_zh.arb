@@ -279,6 +279,7 @@
   "settingsAboutFeedback": "反馈",
   "settingsConfigFile": "配置文件",
   "actionOpen": "打开",
+  "actionChooseFile": "选择文件",
   "logsEmpty": "暂无日志",
   "marketSearchHint": "搜索插件",
   "marketManageSources": "管理来源",
@@ -360,7 +361,7 @@
   "projectsSearchShortcut": "Ctrl K",
   "projectRelocate": "重新选择",
   "projectRelocateTitle": "重新选择脚本",
-  "projectRelocateMessage": "输入 {name} 的脚本路径。",
+  "projectRelocateMessage": "选择 {name} 的脚本文件。",
   "@projectRelocateMessage": {
     "placeholders": {
       "name": {

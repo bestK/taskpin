@@ -35,6 +35,7 @@ import '../../core/bar/bar_source.dart'
     show ResolvedBarContent, resolveContent;
 import '../../core/config/config_providers.dart';
 import '../../core/config/config_schema.dart';
+import '../../core/script/script_file_picker.dart';
 
 import '../../core/engine/engine_provider.dart';
 import '../../core/engine/engine_run.dart';
@@ -99,6 +100,10 @@ class _SignalsEditorPageState extends ConsumerState<SignalsEditorPage> {
   /// Opens (and reuses) the popup window for this item.
   final DialogWindowHost _dialogHost = DialogWindowHost();
 
+  /// The script path field. Owned here so a picker choice can replace its text
+  /// (an `initialValue` field would keep showing the old path).
+  final TextEditingController _pathController = TextEditingController();
+
   bool get _valid =>
       widget.index >= 0 &&
       widget.index < ref.read(configProvider).items.length;
@@ -109,6 +114,7 @@ class _SignalsEditorPageState extends ConsumerState<SignalsEditorPage> {
   void initState() {
     super.initState();
     if (_valid) {
+      _pathController.text = _item.luaPath;
       _clickMode = _modeOf(_item);
       _loadHeader();
       // Run once when the page opens.
@@ -120,6 +126,12 @@ class _SignalsEditorPageState extends ConsumerState<SignalsEditorPage> {
     }
   }
 
+  @override
+  void dispose() {
+    _pathController.dispose();
+    super.dispose();
+  }
+
   static ClickMode _modeOf(PinItem item) {
     if (!item.clickEnabled) return ClickMode.none;
     return item.clickUrl.trim().isNotEmpty ? ClickMode.link : ClickMode.popup;
@@ -128,6 +140,19 @@ class _SignalsEditorPageState extends ConsumerState<SignalsEditorPage> {
   /// Applies [mutate] to this item and saves.
   void _edit(void Function(PinItem item) mutate) =>
       ref.read(configProvider.notifier).editItem(widget.index, mutate);
+
+  /// Replaces `lua_path` with a file chosen in the OS dialog.
+  Future<void> _chooseScriptFile() async {
+    final String? baseDir = _baseDir();
+    final String? picked = await pickLuaScriptFile(
+      currentPath: _item.luaPath,
+      baseDir: baseDir,
+    );
+    if (picked == null || !mounted) return;
+    _pathController.text = picked;
+    _edit((PinItem i) => i.luaPath = picked);
+    await _loadHeader();
+  }
 
   /// Reads `-- @param` and `-- @refresh` from the item's script through the
   /// engine, the same parser the taskbar uses.
@@ -499,17 +524,29 @@ class _SignalsEditorPageState extends ConsumerState<SignalsEditorPage> {
           title: l10n.detailScriptFile,
           trailing: SizedBox(
             width: kPathFieldWidth,
-            child: TpTextField(
-              initialValue: item.luaPath,
-              hint: l10n.detailScriptFileDesc,
-              onChanged: (String v) {
-                _edit((PinItem i) => i.luaPath = v);
-                if (v.trim().endsWith('.lua')) _loadHeader();
-              },
-              onSubmitted: (String v) {
-                _edit((PinItem i) => i.luaPath = v);
-                _loadHeader();
-              },
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: TpTextField(
+                    controller: _pathController,
+                    hint: l10n.detailScriptFileDesc,
+                    onChanged: (String v) {
+                      _edit((PinItem i) => i.luaPath = v);
+                      if (v.trim().endsWith('.lua')) _loadHeader();
+                    },
+                    onSubmitted: (String v) {
+                      _edit((PinItem i) => i.luaPath = v);
+                      _loadHeader();
+                    },
+                  ),
+                ),
+                const SizedBox(width: TpSpacing.s8),
+                TpButton(
+                  label: l10n.actionChooseFile,
+                  icon: TpIcons.folder,
+                  onPressed: _chooseScriptFile,
+                ),
+              ],
             ),
           ),
         ),

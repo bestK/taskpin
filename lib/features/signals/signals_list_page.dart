@@ -25,6 +25,7 @@ import '../../core/bar/bar_controller.dart';
 import '../../core/bar/bar_source.dart' show resolveScriptPath;
 import '../../core/config/config_providers.dart';
 import '../../core/config/config_schema.dart';
+import '../../core/script/script_file_picker.dart';
 import 'widgets/item_labels.dart';
 import 'widgets/item_status.dart';
 import 'widgets/script_open_card.dart';
@@ -250,6 +251,7 @@ class _SignalsListPageState extends ConsumerState<SignalsListPage> {
         context,
         name: itemDisplayName(ref.read(configProvider).items[i], i, context.l10n),
         current: ref.read(configProvider).items[i].luaPath,
+        baseDir: ref.read(configRepositoryProvider).paths.baseDir,
       );
       if (path == null) continue;
       ref.read(configProvider.notifier).editItem(i, (PinItem item) {
@@ -619,6 +621,7 @@ class _ProjectRowState extends ConsumerState<_ProjectRow> {
       context,
       name: itemDisplayName(widget.item, widget.index, l10n),
       current: widget.item.luaPath,
+      baseDir: ref.read(configRepositoryProvider).paths.baseDir,
     );
     if (path == null) return;
     ref.read(configProvider.notifier).editItem(widget.index, (PinItem i) {
@@ -823,19 +826,26 @@ Future<String?> showRelocateDialog(
   BuildContext context, {
   required String name,
   required String current,
+  String? baseDir,
 }) {
   return showDialog<String>(
     context: context,
     barrierColor: TaskPinTheme.of(context).smoke,
-    builder: (BuildContext ctx) => _RelocateDialog(name: name, current: current),
+    builder: (BuildContext ctx) =>
+        _RelocateDialog(name: name, current: current, baseDir: baseDir),
   );
 }
 
 class _RelocateDialog extends StatefulWidget {
-  const _RelocateDialog({required this.name, required this.current});
+  const _RelocateDialog({
+    required this.name,
+    required this.current,
+    this.baseDir,
+  });
 
   final String name;
   final String current;
+  final String? baseDir;
 
   @override
   State<_RelocateDialog> createState() => _RelocateDialogState();
@@ -849,6 +859,17 @@ class _RelocateDialogState extends State<_RelocateDialog> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  Future<void> _choose() async {
+    final String? picked = await pickLuaScriptFile(
+      currentPath: _controller.text,
+      baseDir: widget.baseDir,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _controller.text = picked;
+    });
   }
 
   @override
@@ -888,7 +909,17 @@ class _RelocateDialogState extends State<_RelocateDialog> {
                     style: TpTypography.body,
                   ),
                   const SizedBox(height: TpSpacing.s12),
-                  TpTextField(controller: _controller),
+                  Row(
+                    children: <Widget>[
+                      Expanded(child: TpTextField(controller: _controller)),
+                      const SizedBox(width: TpSpacing.s8),
+                      TpButton(
+                        label: l10n.actionChooseFile,
+                        icon: TpIcons.folder,
+                        onPressed: _choose,
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),

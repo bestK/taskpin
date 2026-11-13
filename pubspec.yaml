@@ -70,6 +70,11 @@ dependencies:
 
   path: ^1.9.0
 
+  # Native file-open dialog for choosing a Lua script. First-party Flutter
+  # plugin; ships a Windows CMake project (picked up by
+  # tool/generate_plugins_cmake.py) and a macOS implementation.
+  file_selector: ^1.0.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -83,6 +88,10 @@ dev_dependencies:
   test: ^1.25.0
 
   flutter_lints: ^4.0.0
+
+  # Test seam for FileSelectorPlatform: lets a widget test answer the OS file
+  # dialog without opening one.
+  plugin_platform_interface: ^2.1.0
 
   # NOTE: riverpod_generator / riverpod_lint / custom_lint are deliberately NOT
   # here. They pin `analyzer ^6`/`^7`, which conflicts with `test` (via

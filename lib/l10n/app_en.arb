@@ -279,6 +279,7 @@
   "settingsAboutFeedback": "Send feedback",
   "settingsConfigFile": "Config file",
   "actionOpen": "Open",
+  "actionChooseFile": "Choose file",
   "logsEmpty": "No logs yet",
   "marketSearchHint": "Search plugins",
   "marketManageSources": "Manage sources",
@@ -360,7 +361,7 @@
   "projectsSearchShortcut": "Ctrl K",
   "projectRelocate": "Choose file",
   "projectRelocateTitle": "Choose script",
-  "projectRelocateMessage": "Enter the script path for {name}.",
+  "projectRelocateMessage": "Choose the script file for {name}.",
   "@projectRelocateMessage": {
     "placeholders": {
       "name": {

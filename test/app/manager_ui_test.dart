@@ -2,6 +2,7 @@
 // settings and the two stub pages. Runs against an in-memory config; the engine
 // and the bar controller are replaced with fakes.
 
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,7 @@ import 'package:taskpin/features/signals/signals_list_page.dart'
 import 'package:taskpin/features/signals/widgets/avatar.dart';
 import 'package:taskpin/l10n/app_localizations.dart';
 import 'package:taskpin_design/taskpin_design.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 /// A repository that never touches the disk.
 class _MemoryRepository extends ConfigRepository {
@@ -43,6 +45,29 @@ class _MemoryRepository extends ConfigRepository {
 class _IdleBars extends BarNotifier {
   @override
   BarState build() => const BarState();
+}
+
+/// Answers the OS file dialog without opening it.
+class _FakeFileSelector extends FileSelectorPlatform
+    with MockPlatformInterfaceMixin {
+  _FakeFileSelector(this.picked);
+
+  final String picked;
+  List<String> extensions = <String>[];
+  String? initialDirectory;
+
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async {
+    this.initialDirectory = initialDirectory;
+    extensions = (acceptedTypeGroups ?? const <XTypeGroup>[])
+        .expand((XTypeGroup group) => group.extensions ?? const <String>[])
+        .toList();
+    return XFile(picked);
+  }
 }
 
 PinItem _url(String name, {bool pinned = false, int intervalMs = 5000}) =>
@@ -491,6 +516,27 @@ void main() {
       );
       expect(find.text('脚本文件'), findsOneWidget);
       expect(find.text('请求头'), findsNothing);
+    });
+
+    testWidgets('choosing a script file fills the path', (
+      WidgetTester tester,
+    ) async {
+      final FileSelectorPlatform previous = FileSelectorPlatform.instance;
+      final _FakeFileSelector picker =
+          _FakeFileSelector(r'C:\taskpin-test\scripts\clock.lua');
+      FileSelectorPlatform.instance = picker;
+      addTearDown(() => FileSelectorPlatform.instance = previous);
+
+      await _pump(
+        tester,
+        _config(<PinItem>[_lua('Clock', path: '')]),
+        location: '/signals/0',
+      );
+      await tester.tap(find.text('选择文件'));
+      await tester.pumpAndSettle();
+
+      expect(picker.extensions, contains('lua'));
+      expect(find.textContaining('clock.lua'), findsWidgets);
     });
 
     testWidgets('click action maps onto click_enabled and click_url', (
