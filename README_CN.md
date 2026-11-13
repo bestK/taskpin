@@ -64,6 +64,8 @@ return bar, true, dialog({
 | **多 Bar 并排** | 同时 Pin 多个脚本，各自独立刷新 |
 | **原生任务栏条** | 条本身是嵌入任务栏的原生 Direct2D/DirectWrite 窗口，管理界面用 Flutter |
 | **开箱即用** | 自带运行时，无需额外安装 .NET/Java/Python，Windows 压缩包约 12MB |
+| **后台常驻** | 关闭管理窗口只是隐藏，任务栏条继续运行；再次启动 TaskPin 会唤出已有窗口 |
+| **用编辑器打开** | 用默认程序或本机已装的编辑器（VS Code、Cursor、Notepad++、Sublime、记事本）打开项目脚本 |
 | **自动更新** | 静默检测新版本，下载替换重启 |
 
 ## 快速开始
@@ -71,8 +73,8 @@ return bar, true, dialog({
 1. 下载 [最新 Release](https://github.com/bestK/taskpin/releases/latest)
 2. 运行 `taskpin.exe`
 3. 双击任务栏嵌入条 → 打开管理窗口
-4. 点击 **Market** 浏览插件，或 **Add** 手动添加脚本
-5. **Pin to Bar** 即可显示
+4. 在顶部导航进入 **插件市场** 安装脚本，或在 **项目** 页点 **添加项目** 手动添加
+5. 打开项目的 **固定到任务栏** 开关即可显示
 
 ## 快捷操作
 
@@ -83,6 +85,8 @@ return bar, true, dialog({
 | 拖动无边框对话框 | Shift + 拖动 |
 | 缩放无边框对话框 | Shift + 滚轮 |
 | 关闭无边框对话框 | ESC（鼠标悬停时） |
+| 搜索项目 | Ctrl + K |
+| 打开管理窗口 | 双击 bar |
 
 ## 示例脚本
 

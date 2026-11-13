@@ -64,6 +64,8 @@ return bar, true, dialog({
 | **Multiple bars** | Pin multiple scripts side by side, each refreshes independently |
 | **Native taskbar strip** | The strip is a native Direct2D/DirectWrite window embedded in the taskbar; the management UI is Flutter |
 | **Self-contained** | Ships its own runtime — no separate installer, no .NET/Java/Python needed; the Windows zip is ~12 MB |
+| **Runs in the background** | Closing the manager only hides it; the bars keep running, and launching TaskPin again brings the window back |
+| **Open in your editor** | Open a project's script with the default app or an installed editor (VS Code, Cursor, Notepad++, Sublime, Notepad) |
 | **Auto update** | Silent version check, download, replace, and restart |
 
 ## Quick Start
@@ -71,8 +73,8 @@ return bar, true, dialog({
 1. Download the [latest release](https://github.com/bestK/taskpin/releases/latest)
 2. Run `taskpin.exe`
 3. Double-click the taskbar strip → management window opens
-4. Click **Market** to browse plugins, or **Add** to add scripts manually
-5. **Pin to Bar** to display
+4. Open **Plugin Market** in the top navigation to install a script, or **Add project** on the **Projects** page to add one manually
+5. Turn on the project's **Pin to taskbar** toggle to display it
 
 ## Shortcuts
 
@@ -83,6 +85,8 @@ return bar, true, dialog({
 | Move borderless dialog | Shift + drag |
 | Resize borderless dialog | Shift + scroll wheel |
 | Close borderless dialog | ESC (while hovering) |
+| Search projects | Ctrl + K |
+| Open the management window | Double-click a bar |
 
 ## Example Scripts
 
