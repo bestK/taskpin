@@ -3,6 +3,7 @@
 // ============================================================================
 #include "bar_embed.h"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -297,64 +298,59 @@ void TaskbarWatcher::InjectTrackedHandleForTest(HWND bogus) {
 // --------------------------------------------------- taskbar background -----
 
 uint32_t bar_embed_taskbar_background(const BarTarget& target) {
-    if (!target.valid()) return 0;
+    RECT rect = {};
+    if (!IsWindowVisible(target.taskbar) || !GetWindowRect(target.taskbar, &rect)) return 0;
+    const int w = rect.right - rect.left, h = rect.bottom - rect.top;
+    if (w <= 0 || h <= 0) return 0;
 
-    // SCREEN coordinates, which is what GetPixel wants.
-    //
-    // `BarTarget::client_rect` is a CLIENT rect: it comes from
-    // `GetClientRect`, so it starts at (0,0) and describes a size, not a place.
-    // Using it directly put the sample at (1540,20) — 20 px from the TOP of the
-    // screen rather than the bottom, where the taskbar is — and `GetPixel`
-    // returned CLR_INVALID, so the bar kept its white default.
-    //
-    // `screen_rect` is the taskbar's window rect in screen space, which is the
-    // right frame. The client area is offset from it by the window border, but
-    // a few pixels either way cannot leave a 40 px-tall taskbar.
-    RECT client = target.screen_rect;
-    if (client.right <= client.left) {
-        if (!GetWindowRect(target.taskbar, &client)) return 0;
-    }
-
-    // Sample a little to the LEFT of the tray-notify area: our bars live there,
-    // so a point further left is guaranteed to be the shell's own painting.
-    // Falling back to a quarter of the way in covers a missing notify window.
-    int sample_x;
-    if (target.notify) {
-        RECT nr = {};
-        if (GetWindowRect(target.notify, &nr)) {
-            sample_x = nr.left - 40;
-        } else {
-            sample_x = client.left + (client.right - client.left) / 4;
-        }
-    } else {
-        sample_x = client.left + (client.right - client.left) / 4;
-    }
-    const int sample_y = client.top + (client.bottom - client.top) / 2;
-
-    // Clamp inside the taskbar so a narrow bar row still lands on it.
-    if (sample_x < client.left + 2) sample_x = client.left + 2;
-    if (sample_x > client.right - 2) sample_x = client.right - 2;
-
+    // Copy one inset row (column for vertical taskbars) so several samples
+    // still cost only one screen read. Stay near the edge to avoid most glyphs.
+    const bool horizontal = w >= h;
+    const int x = rect.left + (horizontal ? 0 : w / 8);
+    const int y = rect.top + (horizontal ? h / 8 : 0);
+    const int strip_w = horizontal ? w : 1;
+    const int strip_h = horizontal ? 1 : h;
     HDC screen = GetDC(nullptr);
     if (!screen) return 0;
-    COLORREF c = GetPixel(screen, sample_x, sample_y);
-    ReleaseDC(nullptr, screen);
+    HDC memory = CreateCompatibleDC(screen);
+    HBITMAP strip = memory ? CreateCompatibleBitmap(screen, strip_w, strip_h) : nullptr;
+    HGDIOBJ old = strip ? SelectObject(memory, strip) : nullptr;
 
-    if (c == CLR_INVALID) {
-        bar_log("taskbar bg: GetPixel failed at (%d,%d) err=%lu", sample_x,
-                sample_y, (unsigned long)GetLastError());
-        return 0;
+    constexpr int kSampleCount = 9;
+    COLORREF samples[kSampleCount];
+    int count = 0;
+    if (old && BitBlt(memory, 0, 0, strip_w, strip_h, screen, x, y, SRCCOPY | CAPTUREBLT)) {
+        for (int i = 1; i <= kSampleCount; ++i) {
+            const int offset = (horizontal ? w : h) * i / (kSampleCount + 1);
+            const int dx = horizontal ? offset : 0, dy = horizontal ? 0 : offset;
+            const HWND hit = WindowFromPoint({ x + dx, y + dy });
+            if (!hit || (hit != target.taskbar && GetAncestor(hit, GA_ROOT) != target.taskbar))
+                continue;
+            // TaskPin bars share the taskbar root but are not shell pixels.
+            wchar_t name[64];
+            if (!GetClassNameW(hit, name, ARRAYSIZE(name)) ||
+                wcscmp(name, kBarWindowClassName) == 0) continue;
+
+            const COLORREF c = GetPixel(memory, dx, dy);
+            if (c != CLR_INVALID) samples[count++] = c;
+        }
     }
+    if (old) SelectObject(memory, old);
+    if (strip) DeleteObject(strip);
+    if (memory) DeleteDC(memory);
+    ReleaseDC(nullptr, screen);
+    if (count == 0) return 0;
 
-    // COLORREF is 0x00BBGGRR; the bar style wants 0xAARRGGBB. The sample is
-    // always opaque: whatever alpha the taskbar composites at, the pixel we
-    // read is the final blended result.
-    const uint32_t r = GetRValue(c);
-    const uint32_t g = GetGValue(c);
-    const uint32_t b = GetBValue(c);
-    const uint32_t argb = 0xFF000000u | (r << 16) | (g << 8) | b;
-
-    bar_log("taskbar bg: sampled (%d,%d) -> #%08X", sample_x, sample_y, argb);
+    // A median by brightness keeps isolated glyphs or highlighted controls
+    // from becoming the background without assuming a dark or light theme.
+    const auto brightness = [](COLORREF c) { return GetRValue(c) + GetGValue(c) + GetBValue(c); };
+    std::sort(samples, samples + count, [&](COLORREF a, COLORREF b) {
+        return brightness(a) < brightness(b);
+    });
+    const COLORREF c = samples[count / 2];
+    const uint32_t argb = 0xFF000000u | (uint32_t(GetRValue(c)) << 16) |
+                          (uint32_t(GetGValue(c)) << 8) | GetBValue(c);
+    bar_log("taskbar bg: sampled %d pixels -> #%08X", count, argb);
     return argb;
 }
 

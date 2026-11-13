@@ -130,9 +130,9 @@ public:
     const BarGeometry& geometry() const { return m_geom; }
     BarRenderer& renderer() { return m_renderer; }
 
-    // Read-only state the channel needs. `embedded()` is what tells it to
-    // place the window (first setSpans) rather than just resize it.
+    // The requested style, before resolving "follow the taskbar" for paint.
     const BarStyle& style() const { return m_style; }
+    // `embedded()` tells the channel to resize rather than place the window.
     bool embedded() const { return m_embedded; }
     int  cfg_x() const { return m_cfg_x; }
     int  cfg_y() const { return m_cfg_y; }
@@ -140,20 +140,13 @@ public:
     // Apply the transparency decision (opaque child vs layered).
     bool ApplyTransparency();
 
-    /// Resolve `kColorFollowTaskbar` to the taskbar's actual colour.
-    ///
-    /// A no-op unless the style asks for it and a target exists; see the
-    /// definition in bar_window.cpp for why it must run from EmbedInto.
-    void ResolveFollowTaskbar();
-
     // ---- test seam -------------------------------------------------------
     // Exercise the wheel logic without a real mouse/keyboard (Shift is read
     // from GetKeyState in the real path, which cannot be faked from a test).
     void TestWheel(int delta, bool shift);
     bool hover() const { return m_hover; }
 
-    // Window class registration needs access to these.
-    static const wchar_t* kClassName;
+    // Window class registration needs access to the window procedure.
     static LRESULT CALLBACK WndProcThunk(HWND, UINT, WPARAM, LPARAM);
 
 private:
@@ -166,6 +159,8 @@ private:
     void OnWheel(int delta, bool shift);
     void ShowContextMenu();
     bool EnsureRenderer();
+    void RefreshTaskbarBackground();
+    BarStyle ResolvedStyle() const;
     // Move to [x] (already clamped) and resize if asked. Shared by
     // SetGeometry, ApplyAutoX and the wheel path.
     void ApplyPlacement(int x, int width, bool size_changed, bool move_changed);
@@ -188,6 +183,7 @@ private:
 
     SpanContent m_content;
     BarStyle m_style;
+    uint32_t m_taskbar_background = 0;  // last valid sample for m_target
     BarRenderer m_renderer;
     D2DGlobals m_globals;
 

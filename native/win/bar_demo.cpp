@@ -23,6 +23,7 @@
 #include "bar_image.h"
 
 #include <windows.h>
+#include <dwmapi.h>
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -273,6 +274,76 @@ bool DumpComposite(IWICImagingFactory* wic, const std::vector<std::vector<uint8_
 
 // ------------------------------------------------------------- selftest -----
 
+bool TestFollowTaskbarBackground() {
+    constexpr wchar_t kFixtureClass[] = L"TaskPinTaskbarFixture";
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = g_hinst;
+    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    wc.lpszClassName = kFixtureClass;
+    if (!RegisterClassW(&wc)) return false;
+
+    // Exercise screen sampling on our own taskbar-shaped window, not Explorer.
+    HWND taskbar = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                                  kFixtureClass, L"", WS_POPUP, 48, 48, 400, 40,
+                                  nullptr, nullptr, g_hinst, nullptr);
+    bool ok = false;
+    if (taskbar) {
+        ShowWindow(taskbar, SW_SHOWNOACTIVATE);
+        UpdateWindow(taskbar);
+        BarTarget target;
+        target.taskbar = taskbar;
+        target.primary = false;
+        GetWindowRect(taskbar, &target.screen_rect);
+        GetClientRect(taskbar, &target.client_rect);
+        target.dpi = bar_embed_dpi_for_window(taskbar);
+
+        BarStyle bright, follow;
+        bright.bg = 0xFFF0F0F0u;
+        follow.bg = kColorFollowTaskbar;
+        BarWindow blocker, bar;
+        blocker.SetStyle(bright);
+        bar.SetStyle(follow);
+        if (blocker.Create(g_hinst, nullptr, 90, L"blocker", 400, 40) &&
+            blocker.EmbedInto(target, 0, 0) &&
+            bar.Create(g_hinst, nullptr, 91, L"follow", 100, 40)) {
+            DwmFlush();
+            const auto read_background = [&] {
+                UpdateWindow(bar.hwnd());
+                HDC dc = GetDC(bar.hwnd());
+                const COLORREF pixel = GetPixel(dc, 50, 20);
+                ReleaseDC(bar.hwnd(), dc);
+                return pixel;
+            };
+            const auto resize_blocker = [&](int width) {
+                blocker.SetGeometry(width, -1);
+                UpdateWindow(taskbar);
+                UpdateWindow(blocker.hwnd());
+                DwmFlush();
+            };
+            const bool embedded = bar.EmbedInto(target, 300, 0);
+            const COLORREF fallback = read_background();
+
+            // The old quarter-width point is still covered, but there's now a
+            // strip of exposed black background between the two widgets.
+            resize_blocker(260);
+            bar.SetStyle(follow);
+            const COLORREF sampled = read_background();
+
+            resize_blocker(400);
+            bar.SetStyle(follow);
+            const COLORREF retained = read_background();
+            ok = embedded && fallback == RGB(kColorBg >> 16, kColorBg >> 8, kColorBg) &&
+                 sampled == RGB(0, 0, 0) && retained == sampled;
+            bar_log("SELFTEST: taskbar background fallback=%06lX sampled=%06lX retained=%06lX",
+                    (unsigned long)fallback, (unsigned long)sampled, (unsigned long)retained);
+        }
+    }
+    if (taskbar) DestroyWindow(taskbar);
+    UnregisterClassW(kFixtureClass, g_hinst);
+    return ok;
+}
+
 int RunSelfTest() {
     bar_log("=== selftest ===");
     int failures = 0;
@@ -370,6 +441,13 @@ int RunSelfTest() {
             bar_log("SELFTEST: wrote %ls (emoji / CJK / error bars stacked)", out);
         else
             bar_log("SELFTEST WARN: could not write PNG evidence");
+    }
+
+    if (BarWindowRegisterClass(g_hinst) && TestFollowTaskbarBackground()) {
+        bar_log("SELFTEST PASS: taskbar sampling ignores widgets and keeps a usable background");
+    } else {
+        bar_log("SELFTEST FAIL: taskbar background sampling or fallback");
+        ++failures;
     }
 
     // --- watcher test seam: prove detect -> re-embed fires WITHOUT explorer ---

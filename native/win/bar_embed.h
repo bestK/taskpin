@@ -52,6 +52,8 @@ std::vector<BarTarget> bar_embed_enum_targets();
 BarTarget bar_embed_find_primary();
 
 // --------------------------------------------------------------- embed ------
+inline constexpr wchar_t kBarWindowClassName[] = L"TaskPinBarD2DClass";
+
 // Embed `child` into `target`. `cfg_x < 0` means "auto: left of the tray notify
 // area". `cfg_y < 0` means 0. Returns false if the target is invalid.
 //
@@ -78,19 +80,8 @@ UINT bar_embed_dpi_for_window(HWND hwnd);
 
 // --------------------------------------------------- taskbar background -----
 //
-// The colour the taskbar actually paints, as `0xAARRGGBB`, or 0 when it cannot
-// be read.
-//
-// WHY SAMPLE THE SCREEN INSTEAD OF READING A SETTING. Windows has no single
-// "taskbar colour" value: it is the theme accent when `ColorPrevalence` is on,
-// black otherwise, with Mica or acrylic blended over it on Win11, and possibly
-// a user-chosen transparency level on top. `DwmGetColorizationColor` returns
-// the accent, not what the bar looks like; the registry only describes the
-// inputs. Reading the pixel that the shell actually painted is the one answer
-// that covers every version and every combination.
-//
-// The sample point is the taskbar's client area just left of the tray-notify
-// area — deliberately outside our own bars, so a bar can never sample itself.
+// Sample the visible taskbar's composited colour (0xAARRGGBB), excluding
+// TaskPin bars and covering windows. Returns 0 if no sample is available.
 uint32_t bar_embed_taskbar_background(const BarTarget& target);
 
 // ------------------------------------------------------- TaskbarWatcher -----

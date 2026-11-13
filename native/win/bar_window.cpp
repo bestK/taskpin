@@ -10,8 +10,6 @@
 namespace taskpin {
 namespace bar {
 
-const wchar_t* BarWindow::kClassName = L"TaskPinBarD2DClass";
-
 bool BarWindowRegisterClass(HINSTANCE hinst) {
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
@@ -20,7 +18,7 @@ bool BarWindowRegisterClass(HINSTANCE hinst) {
     wc.hInstance = hinst;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;   // D2D paints everything
-    wc.lpszClassName = BarWindow::kClassName;
+    wc.lpszClassName = kBarWindowClassName;
     return RegisterClassExW(&wc) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
 }
 
@@ -47,7 +45,7 @@ bool BarWindow::Create(HINSTANCE hinst, BarWindowHost* host, int bar_id,
     if (m_layered) ex_style |= WS_EX_LAYERED;
 
     m_hwnd = CreateWindowExW(
-        ex_style, kClassName, title.c_str(), WS_POPUP,
+        ex_style, kBarWindowClassName, title.c_str(), WS_POPUP,
         0, 0, m_width, m_height, nullptr, nullptr, hinst, this);
     if (!m_hwnd) {
         bar_log("bar %d: CreateWindowExW failed err=%lu", bar_id, GetLastError());
@@ -62,13 +60,13 @@ bool BarWindow::Create(HINSTANCE hinst, BarWindowHost* host, int bar_id,
 
 bool BarWindow::EmbedInto(const BarTarget& target, int cfg_x, int cfg_y) {
     if (!m_hwnd) return false;
+    if (target.taskbar != m_target.taskbar) m_taskbar_background = 0;
     m_target = target;
     m_cfg_x = cfg_x;
     m_cfg_y = cfg_y;
 
-    // Now that there IS a taskbar to sample, resolve "follow the taskbar"
-    // before the transparency decision below reads the alpha.
-    ResolveFollowTaskbar();
+    // The style can arrive before the taskbar target is known.
+    RefreshTaskbarBackground();
 
     // Decide transparency from the style before embedding so the ex-style is
     // correct on the first SetWindowPos.
@@ -128,7 +126,6 @@ void BarWindow::SetContent(const SpanContent& content) {
 
 void BarWindow::SetStyle(const BarStyle& style) {
     m_style = style;
-    ResolveFollowTaskbar();
 
     if (m_hwnd && m_style.WantsLayered() != m_layered_at_create) {
         // The layered bit is creation-time only for child windows, so a change
@@ -140,15 +137,16 @@ void BarWindow::SetStyle(const BarStyle& style) {
         Destroy();
         Create(m_hinst, m_host, m_bar_id, m_title, kw, m_height);
         if (keep.valid()) EmbedInto(keep, kx, ky);
-    } else if (m_hwnd) {
-        ApplyTransparency();
+    } else {
+        RefreshTaskbarBackground();
+        if (m_hwnd) ApplyTransparency();
     }
     Invalidate();
 }
 
 bool BarWindow::ApplyTransparency() {
     if (!m_hwnd) return false;
-    bool layered = bar_embed_apply_transparency(m_hwnd, m_style);
+    bool layered = bar_embed_apply_transparency(m_hwnd, ResolvedStyle());
     if (layered != m_layered) {
         m_layered = layered;
         if (m_renderer.Attach(&m_globals, m_hwnd, m_layered))
@@ -157,32 +155,22 @@ bool BarWindow::ApplyTransparency() {
     return m_layered;
 }
 
-// FOLLOW THE TASKBAR.
-//
-// `kColorFollowTaskbar` is the sentinel Dart sends when the item has no colour
-// of its own (the `bar_bg_color: "FFFFFFFF"` default, and a global `bg_color`
-// of the same value). Rather than paint a guessed dark grey, sample what the
-// shell actually painted, so the bar sits IN the taskbar instead of on top of
-// it — under a light taskbar, a coloured accent, or Win11 Mica.
-//
-// Called from BOTH SetStyle and EmbedInto, and the second one is the one that
-// matters: the style arrives before the bar has a target (Dart sends
-// `setStyle` then `setSpans`, and the target is only known once the bar is
-// embedded). Sampling in SetStyle alone therefore always saw
-// `m_target.valid() == false` and left the bar white — which is exactly what
-// `transparency: bg=0xFFFFFFFF` in the log was reporting.
-//
-// A failed sample (0) leaves the token default, so a locked-down or remote
-// session still renders.
-void BarWindow::ResolveFollowTaskbar() {
+void BarWindow::RefreshTaskbarBackground() {
     if (m_style.bg != kColorFollowTaskbar) return;
-    if (!m_target.valid()) return;
     const uint32_t sampled = bar_embed_taskbar_background(m_target);
-    if (sampled == 0) return;
-    m_style.bg = sampled;
-    // Hover is the same hue lifted slightly, which is what the shell does when
-    // the pointer is over a taskbar item.
-    m_style.bgHover = LightenArgb(sampled, 0.06f);
+    if (sampled != 0) m_taskbar_background = sampled;
+}
+
+BarStyle BarWindow::ResolvedStyle() const {
+    BarStyle style = m_style;
+    if (style.bg == kColorFollowTaskbar) {
+        // Keep the request separate from the sampled colour. If the shell is
+        // obscured, keep its last colour rather than painting the white sentinel.
+        style.bg = m_taskbar_background != 0 ? m_taskbar_background : kColorBg;
+        if (m_taskbar_background != 0)
+            style.bgHover = LightenArgb(m_taskbar_background, 0.06f);
+    }
+    return style;
 }
 
 bool BarWindow::EnsureRenderer() {
@@ -204,12 +192,13 @@ void BarWindow::Paint() {
     HDC hdc = BeginPaint(m_hwnd, &ps);
     (void)hdc;
 
-    bool ok = m_renderer.Render(m_content, m_style, m_width, m_height, m_hover, m_scroll_offset);
+    const BarStyle style = ResolvedStyle();
+    bool ok = m_renderer.Render(m_content, style, m_width, m_height, m_hover, m_scroll_offset);
     if (!ok) {
         bar_log("bar %d: Render failed, resetting device", m_bar_id);
         m_renderer.ResetDevice();
         m_renderer.Resize(m_width, m_height, m_target.dpi);
-        ok = m_renderer.Render(m_content, m_style, m_width, m_height, m_hover, m_scroll_offset);
+        ok = m_renderer.Render(m_content, style, m_width, m_height, m_hover, m_scroll_offset);
     }
     static bool first_paint_logged = false;
     if (!first_paint_logged) {
