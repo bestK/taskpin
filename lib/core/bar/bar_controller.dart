@@ -83,6 +83,7 @@ const int kFollowTaskbarArgb = 0xFFFFFFFF;
 class BarState {
   const BarState({
     this.bars = const <int, BarSnapshot>{},
+    this.refreshing = const <int>{},
     this.enabled = true,
     this.engineReady = false,
     this.lastError,
@@ -91,20 +92,28 @@ class BarState {
   /// Keyed by bar id, which is the item's index in `config.items`.
   final Map<int, BarSnapshot> bars;
 
+  /// Bar ids (config item indices) currently executing a script or HTTP fetch.
+  final Set<int> refreshing;
+
   final bool enabled;
   final bool engineReady;
 
   /// The most recent failure worth showing the user, or null.
   final String? lastError;
 
+  /// Whether the bar at [index] has a refresh in flight.
+  bool isRefreshing(int index) => refreshing.contains(index);
+
   BarState copyWith({
     Map<int, BarSnapshot>? bars,
+    Set<int>? refreshing,
     bool? enabled,
     bool? engineReady,
     String? lastError,
     bool clearError = false,
   }) => BarState(
     bars: bars ?? this.bars,
+    refreshing: refreshing ?? this.refreshing,
     enabled: enabled ?? this.enabled,
     engineReady: engineReady ?? this.engineReady,
     lastError: clearError ? null : (lastError ?? this.lastError),
@@ -233,6 +242,7 @@ class BarSnapshot {
     this.content = const TpBarContent(),
     this.updatedAt,
     this.error,
+    this.refreshing = false,
   });
 
   final int itemIndex;
@@ -255,6 +265,33 @@ class BarSnapshot {
   /// that is the behaviour this ABI was designed to stop (`ScriptResult.error`
   /// docs).
   final String? error;
+
+  /// True while a newer run for this bar is currently in flight.
+  final bool refreshing;
+
+  BarSnapshot copyWith({
+    int? itemIndex,
+    int? width,
+    int? x,
+    BarItemState? state,
+    int? spanCount,
+    String? text,
+    TpBarContent? content,
+    DateTime? updatedAt,
+    String? error,
+    bool? refreshing,
+  }) => BarSnapshot(
+    itemIndex: itemIndex ?? this.itemIndex,
+    width: width ?? this.width,
+    x: x ?? this.x,
+    state: state ?? this.state,
+    spanCount: spanCount ?? this.spanCount,
+    text: text ?? this.text,
+    content: content ?? this.content,
+    updatedAt: updatedAt ?? this.updatedAt,
+    error: error ?? this.error,
+    refreshing: refreshing ?? this.refreshing,
+  );
 }
 
 /// The controller.
@@ -448,9 +485,66 @@ class BarNotifier extends Notifier<BarState> {
       enabled: true,
       engineReady: ref.read(engineProvider).hasValue,
       bars: _snapshot(config),
+      refreshing: _refreshingIndices(),
     );
 
     _restartTimers(config);
+  }
+
+  // ---- public refresh triggers --------------------------------------------
+
+  /// Immediately re-runs the pinned item at [index] and pushes its fresh output
+  /// to both [BarState] and the real native taskbar strip.
+  ///
+  /// No-op when bars are paused, [index] is out of range, or the item is not
+  /// pinned (unpinned items have no native taskbar strip).
+  Future<void> refreshItem(int index) async {
+    if (!ref.read(barsEnabledProvider)) return;
+    final TaskPinConfig config = ref.read(configProvider);
+    if (index < 0 || index >= config.items.length) return;
+    final PinItem item = config.items[index];
+    if (!item.pinned) return;
+
+    if (!identical(_itemForBar[index], item)) {
+      _debounce?.cancel();
+      _debounce = null;
+      await _reconcile(config);
+      return;
+    }
+
+    await _refreshOne(
+      ref.read(engineProvider).valueOrNull,
+      item,
+      index,
+      config,
+    );
+  }
+
+  /// Immediately re-runs every pinned item and pushes fresh output to both
+  /// [BarState] and the real native taskbar strips.
+  Future<void> refreshAll() async {
+    if (!ref.read(barsEnabledProvider)) return;
+    final TaskPinConfig config = ref.read(configProvider);
+    final bool hadPending = _debounce?.isActive ?? false;
+    _debounce?.cancel();
+    _debounce = null;
+
+    final List<BarPlacement> placements = computeBarPlacements(
+      config,
+      macMenuBar: _macMenuBar,
+    );
+    final bool needsReconcile = hadPending ||
+        _itemForBar.length != placements.length ||
+        placements.any(
+          (BarPlacement p) => !identical(_itemForBar[p.itemIndex], config.items[p.itemIndex]),
+        );
+
+    if (needsReconcile) {
+      await _reconcile(config);
+      return;
+    }
+
+    await _refreshContent(config);
   }
 
   // ---- content ------------------------------------------------------------
@@ -481,6 +575,7 @@ class BarNotifier extends Notifier<BarState> {
   ) async {
     if (_inFlight.contains(item)) return;
     _inFlight.add(item);
+    _publishSnapshots();
     try {
       final BarApi api = ref.read(barApiProvider);
       final TpBarContent content;
@@ -650,7 +745,10 @@ class BarNotifier extends Notifier<BarState> {
   /// list) see each refresh, not only the ones that reconcile the bar set.
   void _publishSnapshots() {
     try {
-      state = state.copyWith(bars: _snapshot(ref.read(configProvider)));
+      state = state.copyWith(
+        bars: _snapshot(ref.read(configProvider)),
+        refreshing: _refreshingIndices(),
+      );
     } on Object {
       // The notifier was disposed while a run was in flight.
     }
@@ -658,11 +756,25 @@ class BarNotifier extends Notifier<BarState> {
 
   final Map<int, BarSnapshot> _lastPushed = <int, BarSnapshot>{};
 
+  Set<int> _refreshingIndices() {
+    final Set<int> out = <int>{};
+    for (final MapEntry<int, PinItem> e in _itemForBar.entries) {
+      if (_inFlight.contains(e.value)) {
+        out.add(e.key);
+      }
+    }
+    return out;
+  }
+
   Map<int, BarSnapshot> _snapshot(TaskPinConfig config) {
     final Map<int, BarSnapshot> out = <int, BarSnapshot>{};
     for (final MapEntry<int, BarSnapshot> e in _lastPushed.entries) {
-      if (_itemForBar.containsKey(e.key)) {
-        out[e.key] = e.value;
+      final PinItem? item = _itemForBar[e.key];
+      if (item != null) {
+        final bool busy = _inFlight.contains(item);
+        out[e.key] = busy == e.value.refreshing
+            ? e.value
+            : e.value.copyWith(refreshing: busy);
       }
     }
     return out;
@@ -1036,7 +1148,11 @@ class BarNotifier extends Notifier<BarState> {
       t.cancel();
     }
     _timers.clear();
-    state = state.copyWith(bars: const <int, BarSnapshot>{}, enabled: false);
+    state = state.copyWith(
+      bars: const <int, BarSnapshot>{},
+      refreshing: const <int>{},
+      enabled: false,
+    );
   }
 
   void _stop() {

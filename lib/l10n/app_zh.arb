@@ -457,5 +457,120 @@
   "detailOpenWith": "打开方式",
   "detailOpenDefault": "默认应用",
   "detailOpenNoEditor": "没有发现可用的编辑器",
-  "detailOpenFailed": "无法打开这个脚本"
+  "detailOpenFailed": "无法打开这个脚本",
+  "diagnosticsTitle": "诊断",
+  "diagnosticsEmpty": "一切正常",
+  "diagnosticsEngineReady": "Lua 引擎就绪",
+  "diagnosticsEngineStarting": "Lua 引擎启动中...",
+  "diagnosticsCopyError": "复制错误",
+  "diagnosticsCopied": "已复制错误",
+  "diagnosticsRetry": "重试",
+  "diagnosticsRetryAll": "全部重试",
+  "diagnosticsOpenFolder": "打开目录",
+  "barsActive": "任务栏运行中",
+  "barsPaused": "任务栏已暂停",
+  "barsPausedBanner": "任务栏条已暂停。",
+  "barsResume": "恢复",
+  "taskbarLight": "浅色",
+  "taskbarDark": "深色",
+  "taskbarPinnedCount": "已固定 {count} / {max}",
+  "@taskbarPinnedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "taskbarCapReached": "已达任务栏上限（{max} 个），取消固定一个后再添加。",
+  "@taskbarCapReached": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "contrastLowWarning": "对比度偏低（{ratio}:1）",
+  "@contrastLowWarning": {
+    "placeholders": {
+      "ratio": {
+        "type": "String"
+      }
+    }
+  },
+  "filterAll": "全部",
+  "filterPinned": "已固定",
+  "filterIssues": "异常",
+  "refreshAll": "全部刷新",
+  "newSignalTitle": "新建项目",
+  "newSignalChooseLua": "选择 Lua 脚本",
+  "newSignalFromMarket": "从插件市场安装",
+  "newSignalUrl": "监控 URL",
+  "issuesMissingScripts": "{count} 个项目找不到脚本文件",
+  "@issuesMissingScripts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "issuesRuntimeErrors": "{count} 个项目运行出错",
+  "@issuesRuntimeErrors": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inspectErrors": "查看错误",
+  "statusLoading": "刷新中...",
+  "actionDuplicate": "复制",
+  "actionMoveUp": "上移",
+  "actionMoveDown": "下移",
+  "actionRelocate": "重新定位脚本",
+  "actionOpenScript": "打开脚本",
+  "actionInspectError": "查看错误",
+  "tabSetup": "配置",
+  "tabDisplayClick": "外观与点击",
+  "scriptDefaultRefresh": "脚本默认：{seconds} 秒",
+  "@scriptDefaultRefresh": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "positionAutoTile": "自动排列",
+  "positionCustom": "自定义",
+  "widthAuto": "自动",
+  "backgroundFollowTaskbar": "跟随任务栏",
+  "backgroundCustom": "自定义",
+  "luaClickManagedByScript": "点击行为由 Lua 脚本自身控制。",
+  "popupSizePosition": "弹出窗口",
+  "selectSignalHint": "选择一个项目查看详情",
+  "marketUpdate": "更新",
+  "marketUpdated": "已更新",
+  "marketInstalledToast": "已安装 {name}",
+  "@marketInstalledToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "marketPinNow": "立即固定",
+  "marketConfigure": "配置",
+  "marketCodePreviewTitle": "脚本源码",
+  "settingsRunning": "运行状态",
+  "settingsQuitApp": "退出 TaskPin",
+  "settingsHideHint": "关闭窗口后任务栏条将继续运行。",
+  "settingsManageSources": "管理来源",
+  "settingsOpenDiagnostics": "打开诊断",
+  "settingsCopyPath": "复制路径",
+  "settingsPathCopied": "已复制路径",
+  "themeSystem": "跟随系统",
+  "themeLight": "浅色",
+  "themeDark": "深色"
 }

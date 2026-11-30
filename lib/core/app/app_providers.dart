@@ -11,6 +11,7 @@
 // `core/update/version_compare.dart`. Existing installs depend on it, and
 // `test/update/version_compare_test.dart` pins it.
 
+import 'dart:async' show unawaited;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,10 +19,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskpin_design/taskpin_design.dart';
 
 import '../../app/l10n.dart';
+import '../config/config_providers.dart';
 import '../market/geo_providers.dart';
 import '../net/http_providers.dart';
 import '../update/update_models.dart';
 import '../update/update_service.dart';
+import 'ui_prefs.dart';
+
+export 'ui_prefs.dart' show UiPrefs, loadSavedThemeMode, saveThemeMode;
 
 /// The version baked into the build, from the `TASKPIN_VERSION` define.
 ///
@@ -108,3 +113,38 @@ final Provider<UpdateService> updateServiceProvider = Provider<UpdateService>((R
     presenter: ref.watch(updatePresenterProvider),
   );
 });
+
+/// Simulated Windows taskbar backdrop brightness shared between the Hero
+/// Taskbar Preview and the Inspector Calibration Bay.
+final StateProvider<Brightness> taskbarBackdropBrightnessProvider =
+    StateProvider<Brightness>((Ref ref) => Brightness.dark);
+
+/// Whether the Live Diagnostics Drawer is currently open.
+final StateProvider<bool> diagnosticsDrawerOpenProvider =
+    StateProvider<bool>((Ref ref) => false);
+
+/// Persisted application [ThemeMode], stored in `ui_prefs.json` beside
+/// `config.json`. Defaults to [ThemeMode.system] and is fail-safe in tests.
+final NotifierProvider<ThemeModeNotifier, ThemeMode>
+    persistedThemeModeProvider =
+    NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
+
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  String _baseDir() {
+    try {
+      return ref.read(configRepositoryProvider).paths.baseDir;
+    } on Object {
+      return '';
+    }
+  }
+
+  @override
+  ThemeMode build() => loadSavedThemeMode(_baseDir());
+
+  /// Updates the active theme mode and persists it beside `config.json`.
+  void setMode(ThemeMode mode) {
+    if (state == mode) return;
+    state = mode;
+    unawaited(saveThemeMode(_baseDir(), mode));
+  }
+}

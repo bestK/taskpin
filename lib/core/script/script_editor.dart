@@ -94,7 +94,7 @@ Future<List<ScriptEditor>> detectScriptEditors({
     ]);
     // Always present on Windows, and the honest last resort when nothing else
     // is installed: a script you can read is better than a menu that is empty.
-    add('记事本', <String>['$systemRoot\\System32\\notepad.exe']);
+    add('Notepad', <String>['$systemRoot\\System32\\notepad.exe']);
   } else if (Platform.isMacOS) {
     add('TextEdit', <String>['/System/Applications/TextEdit.app']);
   }

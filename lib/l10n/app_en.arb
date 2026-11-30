@@ -457,5 +457,120 @@
   "detailOpenWith": "Open with",
   "detailOpenDefault": "Default app",
   "detailOpenNoEditor": "No editor found",
-  "detailOpenFailed": "Could not open this script"
+  "detailOpenFailed": "Could not open this script",
+  "diagnosticsTitle": "Diagnostics",
+  "diagnosticsEmpty": "All systems normal",
+  "diagnosticsEngineReady": "Lua engine ready",
+  "diagnosticsEngineStarting": "Starting Lua engine...",
+  "diagnosticsCopyError": "Copy error",
+  "diagnosticsCopied": "Error copied",
+  "diagnosticsRetry": "Retry",
+  "diagnosticsRetryAll": "Retry all",
+  "diagnosticsOpenFolder": "Open folder",
+  "barsActive": "Bars active",
+  "barsPaused": "Bars paused",
+  "barsPausedBanner": "Taskbar bars are paused.",
+  "barsResume": "Resume",
+  "taskbarLight": "Light",
+  "taskbarDark": "Dark",
+  "taskbarPinnedCount": "{count} / {max} pinned",
+  "@taskbarPinnedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "taskbarCapReached": "Taskbar limit reached ({max}). Unpin one to add another.",
+  "@taskbarCapReached": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "contrastLowWarning": "Low contrast ({ratio}:1)",
+  "@contrastLowWarning": {
+    "placeholders": {
+      "ratio": {
+        "type": "String"
+      }
+    }
+  },
+  "filterAll": "All",
+  "filterPinned": "Pinned",
+  "filterIssues": "Issues",
+  "refreshAll": "Refresh all",
+  "newSignalTitle": "New signal",
+  "newSignalChooseLua": "Choose Lua script",
+  "newSignalFromMarket": "Install from Market",
+  "newSignalUrl": "Monitor a URL",
+  "issuesMissingScripts": "{count} missing script files",
+  "@issuesMissingScripts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "issuesRuntimeErrors": "{count} runtime errors",
+  "@issuesRuntimeErrors": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inspectErrors": "Inspect",
+  "statusLoading": "Refreshing...",
+  "actionDuplicate": "Duplicate",
+  "actionMoveUp": "Move up",
+  "actionMoveDown": "Move down",
+  "actionRelocate": "Relocate script",
+  "actionOpenScript": "Open script",
+  "actionInspectError": "Inspect error",
+  "tabSetup": "Setup",
+  "tabDisplayClick": "Display & Click",
+  "scriptDefaultRefresh": "Script default: {seconds} s",
+  "@scriptDefaultRefresh": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "positionAutoTile": "Auto-tile",
+  "positionCustom": "Custom",
+  "widthAuto": "Auto",
+  "backgroundFollowTaskbar": "Follow taskbar",
+  "backgroundCustom": "Custom",
+  "luaClickManagedByScript": "Click behavior is controlled by this Lua script.",
+  "popupSizePosition": "Popup window",
+  "selectSignalHint": "Select a signal to inspect",
+  "marketUpdate": "Update",
+  "marketUpdated": "Updated",
+  "marketInstalledToast": "Installed {name}",
+  "@marketInstalledToast": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "marketPinNow": "Pin now",
+  "marketConfigure": "Configure",
+  "marketCodePreviewTitle": "Script source",
+  "settingsRunning": "Running",
+  "settingsQuitApp": "Quit TaskPin",
+  "settingsHideHint": "Closing the window keeps taskbar bars running.",
+  "settingsManageSources": "Manage sources",
+  "settingsOpenDiagnostics": "Open diagnostics",
+  "settingsCopyPath": "Copy path",
+  "settingsPathCopied": "Path copied",
+  "themeSystem": "System",
+  "themeLight": "Light",
+  "themeDark": "Dark"
 }
