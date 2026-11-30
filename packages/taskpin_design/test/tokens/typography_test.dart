@@ -1,11 +1,11 @@
-// Type ramp: docs/VISUAL_SPEC.md §2.
+// Type ramp: compact desktop developer instrument typography.
 
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taskpin_design/taskpin_design.dart';
 
 void main() {
-  group('type ramp matches spec §2.2', () {
+  group('type ramp', () {
     test('size, line height and weight', () {
       void expectSpec(TpTextStyleSpec s, double size, double line, FontWeight w) {
         expect(s.size, size);
@@ -17,15 +17,15 @@ void main() {
       expectSpec(TpTypography.body, 14, 20, FontWeight.w400);
       expectSpec(TpTypography.bodyStrong, 14, 20, FontWeight.w600);
       expectSpec(TpTypography.bodyLarge, 18, 24, FontWeight.w400);
-      expectSpec(TpTypography.subtitle, 20, 28, FontWeight.w600);
-      expectSpec(TpTypography.title, 28, 36, FontWeight.w600);
-      expectSpec(TpTypography.figure, 30, 36, FontWeight.w600);
-      expectSpec(TpTypography.headline, 48, 56, FontWeight.w700);
-      expectSpec(TpTypography.display, 64, 72, FontWeight.w700);
-      expectSpec(TpTypography.mono, 13, 20, FontWeight.w400);
+      expectSpec(TpTypography.subtitle, 16, 22, FontWeight.w600);
+      expectSpec(TpTypography.title, 22, 28, FontWeight.w600);
+      expectSpec(TpTypography.figure, 24, 30, FontWeight.w600);
+      expectSpec(TpTypography.headline, 28, 36, FontWeight.w600);
+      expectSpec(TpTypography.display, 36, 44, FontWeight.w700);
+      expectSpec(TpTypography.mono, 13, 19, FontWeight.w400);
     });
 
-    test('the ramp has exactly these roles', () {
+    test('the ramp has all expected roles', () {
       expect(TpTypography.all.keys.toSet(), <String>{
         'caption',
         'body',
@@ -40,10 +40,10 @@ void main() {
       });
     });
 
-    test('700 is reserved for the two display roles', () {
+    test('UI roles use weights 400 and 600 only; 700 reserved for display', () {
       for (final MapEntry<String, TpTextStyleSpec> e
           in TpTypography.all.entries) {
-        if (e.key == 'headline' || e.key == 'display') {
+        if (e.key == 'display') {
           expect(e.value.weight, FontWeight.w700, reason: e.key);
         } else {
           expect(
@@ -56,11 +56,9 @@ void main() {
       }
     });
 
-    test('display roles run tight; UI roles do not', () {
-      expect(TpTypography.display.tracking, -0.03);
-      expect(TpTypography.headline.tracking, -0.03);
+    test('title uses tight tracking; body does not', () {
+      expect(TpTypography.title.tracking, -0.015);
       expect(TpTypography.body.tracking, 0);
-      expect(TpTypography.display.toTextStyle().letterSpacing, closeTo(-1.92, 0.001));
     });
 
     test('no size is below 12', () {
@@ -74,12 +72,14 @@ void main() {
     test('UI text uses Segoe UI Variable Text up to 18 px', () {
       expect(TpTypography.caption.family, 'Segoe UI Variable Text');
       expect(TpTypography.body.family, 'Segoe UI Variable Text');
+      expect(TpTypography.subtitle.family, 'Segoe UI Variable Text');
       expect(TpTypography.bodyLarge.family, 'Segoe UI Variable Text');
     });
 
     test('UI display uses Segoe UI Variable Display from 20 px', () {
-      expect(TpTypography.subtitle.family, 'Segoe UI Variable Display');
       expect(TpTypography.title.family, 'Segoe UI Variable Display');
+      expect(TpTypography.figure.family, 'Segoe UI Variable Display');
+      expect(TpTypography.headline.family, 'Segoe UI Variable Display');
     });
 
     test('UI fallback chain', () {
@@ -105,8 +105,15 @@ void main() {
   });
 
   group('tabular figures', () {
-    test('title and mono default to tabular figures', () {
-      expect(TpTypography.tabularRoles, containsAll(<String>['title', 'mono']));
+    test('title, figure and mono default to tabular figures', () {
+      expect(
+        TpTypography.tabularRoles,
+        containsAll(<String>['title', 'figure', 'mono']),
+      );
+      expect(
+        TpTypography.title.toTextStyle().fontFeatures,
+        contains(const FontFeature.tabularFigures()),
+      );
       expect(
         TpTypography.mono.toTextStyle().fontFeatures,
         contains(const FontFeature.tabularFigures()),

@@ -34,6 +34,71 @@ Future<void> pumpBoth(
 
 void main() {
   group('shell', () {
+    testWidgets('NavRail renders expanded and compact modes, badges and footer',
+        (WidgetTester tester) async {
+      String? selected;
+      await pumpBoth(
+        tester,
+        () => SizedBox(
+          height: 360,
+          child: Row(
+            children: <Widget>[
+              TpNavRail(
+                compact: false,
+                destinations: <TpNavDestination>[
+                  TpNavDestination(
+                    label: 'Projects',
+                    icon: TpIcons.signals,
+                    route: '/signals',
+                    badgeCount: 5,
+                  ),
+                  TpNavDestination(
+                    label: 'Logs',
+                    icon: TpIcons.diagnostics,
+                    route: '/diagnostics',
+                    badgeCount: 2,
+                    badgeCritical: true,
+                  ),
+                ],
+                selectedRoute: '/signals',
+                onSelect: (String r) => selected = r,
+                footer: <Widget>[
+                  TpButton(
+                    label: 'Theme',
+                    icon: TpIcons.darkMode,
+                    compact: true,
+                    onPressed: () {},
+                  ),
+                ],
+              ),
+              TpNavRail(
+                compact: true,
+                destinations: <TpNavDestination>[
+                  TpNavDestination(
+                    label: 'Projects',
+                    icon: TpIcons.signals,
+                    route: '/signals',
+                    badgeCount: 5,
+                  ),
+                ],
+                selectedRoute: '/signals',
+                onSelect: (_) {},
+              ),
+            ],
+          ),
+        ),
+      );
+
+      expect(find.text('Projects'), findsOneWidget);
+      expect(find.text('5'), findsNWidgets(2));
+      expect(find.text('2'), findsOneWidget);
+      expect(find.text('Theme'), findsOneWidget);
+
+      await tester.tap(find.text('Logs'));
+      await tester.pump();
+      expect(selected, '/diagnostics');
+    });
+
     testWidgets('TopNav renders destinations and the error count',
         (WidgetTester tester) async {
       await pumpBoth(
@@ -367,6 +432,35 @@ void main() {
       expect(find.text('primary'), findsOneWidget);
       expect(find.text('standard'), findsOneWidget);
       expect(find.text('text'), findsOneWidget);
+    });
+
+    testWidgets('non-expanded buttons shrink-wrap inside Wrap on one row',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: TaskPinTheme.dark().toThemeData(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 400,
+              child: Wrap(
+                spacing: TpSpacing.s8,
+                children: <Widget>[
+                  TpButton(label: 'Copy', compact: true, onPressed: () {}),
+                  TpButton(label: 'Retry', compact: true, onPressed: () {}),
+                  TpButton(label: 'Open', compact: true, onPressed: () {}),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final double yCopy = tester.getTopLeft(find.text('Copy')).dy;
+      final double yRetry = tester.getTopLeft(find.text('Retry')).dy;
+      final double yOpen = tester.getTopLeft(find.text('Open')).dy;
+      expect(yRetry, closeTo(yCopy, 1.0));
+      expect(yOpen, closeTo(yCopy, 1.0));
     });
 
     testWidgets('a disabled button does not fire', (WidgetTester tester) async {

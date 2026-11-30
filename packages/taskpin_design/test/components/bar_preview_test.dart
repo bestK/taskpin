@@ -99,4 +99,78 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('supports light/dark surfacePalette, backgroundOverride and bottom status bar', (
+    WidgetTester tester,
+  ) async {
+    for (final TpTaskbarSurfaceColors palette in <TpTaskbarSurfaceColors>[
+      TpTaskbarSurfaceColors.dark,
+      TpTaskbarSurfaceColors.light,
+    ]) {
+      await _pump(
+        tester,
+        TpBarPreviewStrip(
+          content: _oneLine,
+          state: TpBarState.error,
+          surfacePalette: palette,
+          backgroundOverride: const Color(0x402EB3CC),
+          showStateStrip: false,
+          showBottomStatusBar: true,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('CPU 12%'), findsOneWidget);
+    }
+  });
+
+  testWidgets('auto-width strip works inside unbounded horizontal scroll view', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TaskPinTheme.dark().toThemeData(),
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: TpBarPreviewStrip(
+              content: _oneLine,
+              surfacePalette: TpTaskbarSurfaceColors.dark,
+              showBottomStatusBar: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('CPU 12%'), findsOneWidget);
+  });
+
+  testWidgets('auto-width strip shrink-wraps inside bounded maxWidth', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: TaskPinTheme.dark().toThemeData(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: const TpBarPreviewStrip(
+                content: _oneLine,
+                surfacePalette: TpTaskbarSurfaceColors.dark,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final Size size = tester.getSize(find.byType(TpBarPreviewStrip));
+    expect(size.width, lessThan(220));
+  });
 }

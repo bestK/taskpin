@@ -11,7 +11,7 @@ import '../tokens/elevation.dart';
 import '../tokens/primitives.dart';
 import '../tokens/semantic.dart';
 import '../tokens/typography.dart';
-export '../tokens/semantic.dart' show TpStateKind;
+export '../tokens/semantic.dart' show TpStateKind, TpTaskbarSurfaceColors;
 
 /// The TaskPin theme as a [ThemeExtension].
 @immutable
@@ -37,6 +37,8 @@ class TaskPinTheme extends ThemeExtension<TaskPinTheme> {
     required this.taskbarChipBorder,
     required this.barColors,
     required this.barPlatform,
+    this.taskbarDark = TpTaskbarSurfaceColors.dark,
+    this.taskbarLight = TpTaskbarSurfaceColors.light,
   });
 
   final Brightness brightness;
@@ -58,67 +60,52 @@ class TaskPinTheme extends ThemeExtension<TaskPinTheme> {
   /// Selected navigation item fill.
   final Color navActive;
 
-  /// Label and icon on [navActive].
+  /// Label on [navActive].
   final Color navActiveText;
 
-  /// Taskbar mock inside the manager window.
+  /// Default dark taskbar mock tokens (aliases to [taskbarDark]).
   final Color taskbar;
-
-  /// Label text on the taskbar mock.
   final Color taskbarLabel;
-
-  /// Secondary text on the taskbar mock, e.g. the tray clock.
   final Color taskbarMuted;
-
-  /// Drag placeholder square and segment divider on the taskbar mock.
   final Color taskbarPlaceholder;
-
-  /// One pinned plugin inside the taskbar mock.
   final Color taskbarChip;
-
-  /// 1 px outline on [taskbarChip].
   final Color taskbarChipBorder;
 
-  /// Taskbar colour for the preview strip. Follows the theme brightness.
-  Color get taskbarPreview => isDark
-      ? TpPrimitives.taskbarPreviewDark
-      : TpPrimitives.taskbarPreviewLight;
+  /// Independent simulated Windows taskbar palettes (Dark & Light).
+  final TpTaskbarSurfaceColors taskbarDark;
+  final TpTaskbarSurfaceColors taskbarLight;
 
-  /// Switch knob. White in both themes.
-  Color get switchKnob => TpPrimitives.white;
+  /// Resolve the simulated taskbar surface palette for [targetBrightness].
+  TpTaskbarSurfaceColors taskbarSurface(Brightness targetBrightness) =>
+      targetBrightness == Brightness.dark ? taskbarDark : taskbarLight;
 
-  /// Stage background: centre of the radial glow.
+  /// Taskbar preview surface following the app's own theme brightness.
+  Color get taskbarPreview =>
+      isDark ? taskbarDark.surface : taskbarLight.surface;
+
+  /// Switch knob on the active track (high-contrast against `accent.fill`).
+  Color get switchKnob => accent.onFill;
+
+  /// Legacy stage getters kept for migration compatibility.
   Color get stageGlow =>
       isDark ? TpPrimitives.darkStageGlow : TpPrimitives.lightStageGlow;
-
-  /// Stage background: the stop between the glow and the ground.
   Color get stageMid =>
       isDark ? TpPrimitives.darkStageMid : TpPrimitives.lightStageMid;
-
-  /// The drifting spotlight's centre colour.
   Color get spotlight =>
       isDark ? TpPrimitives.darkSpotlight : TpPrimitives.lightSpotlight;
+  Color get stageSlab => taskbarDark.surface;
+  Color get stageSegment => taskbarDark.segment;
 
-  /// The slab the stage strip sits on. Dark in both themes: the strip is a
-  /// picture of the taskbar, and a taskbar is dark. On the light page the
-  /// slab is the one deep-black object, which is the point.
-  Color get stageSlab => TpPrimitives.darkBgCard;
-
-  /// One segment on the slab.
-  Color get stageSegment => TpPrimitives.darkBgCardSecondary;
-
-  /// The stage slab's drop shadow and inner top highlight.
   List<BoxShadow> get slabShadow => <BoxShadow>[
         BoxShadow(
           color: isDark
               ? TpPrimitives.darkSlabShadow
               : TpPrimitives.lightSlabShadow,
-          offset: const Offset(0, 40),
-          blurRadius: 90,
+          offset: const Offset(0, 6),
+          blurRadius: 16,
         ),
       ];
 
-  /// 1 px highlight along the slab's top edge.
   Color get slabHighlight => TpPrimitives.slabHighlight;
 
   /// Keyboard focus ring outer line (`text.primary`).
@@ -214,8 +201,7 @@ class TaskPinTheme extends ThemeExtension<TaskPinTheme> {
   /// 12 % fill for a status kind.
   Color stateSubtle(TpStateKind kind) => status.subtleOf(kind);
 
-  /// Tinted fill for a status kind at an explicit opacity, e.g. the 8 %
-  /// error banner.
+  /// Tinted fill for a status kind at an explicit opacity.
   Color stateSubtleOf(TpStateKind kind, double alpha) =>
       status.subtleOf(kind, alpha: alpha);
 
@@ -251,6 +237,8 @@ class TaskPinTheme extends ThemeExtension<TaskPinTheme> {
     Color? taskbarChipBorder,
     TpBarColors? barColors,
     TpBarPlatform? barPlatform,
+    TpTaskbarSurfaceColors? taskbarDark,
+    TpTaskbarSurfaceColors? taskbarLight,
   }) =>
       TaskPinTheme(
         brightness: brightness ?? this.brightness,
@@ -273,12 +261,10 @@ class TaskPinTheme extends ThemeExtension<TaskPinTheme> {
         taskbarChipBorder: taskbarChipBorder ?? this.taskbarChipBorder,
         barColors: barColors ?? this.barColors,
         barPlatform: barPlatform ?? this.barPlatform,
+        taskbarDark: taskbarDark ?? this.taskbarDark,
+        taskbarLight: taskbarLight ?? this.taskbarLight,
       );
 
-  /// Interpolate for theme transitions.
-  ///
-  /// Colours interpolate. `brightness`, `barPlatform` and the bar palette
-  /// snap at the midpoint.
   @override
   TaskPinTheme lerp(covariant TaskPinTheme? other, double t) {
     if (other == null) {
@@ -342,16 +328,13 @@ class TaskPinTheme extends ThemeExtension<TaskPinTheme> {
       taskbarChipBorder: l(taskbarChipBorder, other.taskbarChipBorder),
       barColors: t < 0.5 ? barColors : other.barColors,
       barPlatform: t < 0.5 ? barPlatform : other.barPlatform,
+      taskbarDark: t < 0.5 ? taskbarDark : other.taskbarDark,
+      taskbarLight: t < 0.5 ? taskbarLight : other.taskbarLight,
     );
   }
 
   // -- ThemeData bridge -----------------------------------------------------
 
-  /// Build a [ThemeData] carrying this extension.
-  ///
-  /// The ColorScheme is derived from this theme so Material widgets pick up
-  /// the same colours. Font family is set on the root style so Material text
-  /// uses the UI family.
   ThemeData toThemeData() {
     final Brightness b = brightness;
     final ColorScheme scheme = ColorScheme(

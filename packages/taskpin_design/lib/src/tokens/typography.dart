@@ -1,12 +1,12 @@
-// Typography (docs/VISUAL_SPEC.md §2).
+// Typography — compact desktop developer instrument ramp.
 //
-// Weights 400 and 600 for UI text; 700 only for the two display roles, which
-// also run tight (negative tracking) the way a keynote headline does. Sizes
-// start at 12. System fonts only; nothing is bundled.
+// Weights 400 and 600 for UI text; 700 only for legacy `display`.
+// System fonts only (Segoe UI Variable / Microsoft YaHei UI + Cascadia Mono).
 
 import 'dart:ui' show FontFeature;
 
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/painting.dart';
 
 /// Font family names and fallback chains.
@@ -19,7 +19,7 @@ class TpFontFamily {
   /// UI text at sizes 20 and up.
   static const String uiDisplay = 'Segoe UI Variable Display';
 
-  /// Code, paths, expressions.
+  /// Code, paths, hex values, durations, expressions.
   static const String mono = 'Cascadia Mono';
 
   /// Fallback for both UI families.
@@ -67,17 +67,6 @@ class TpTextStyleSpec {
   /// [tabular] forces tabular figures on or off; null keeps the role default.
   TextStyle toTextStyle({bool? tabular}) {
     final bool figures = tabular ?? useTabularFigures;
-    // Resolve the platform's own face HERE rather than in the token.
-    //
-    // The tokens are `const` (the whole type ramp is a compile-time table), so
-    // they cannot branch on `defaultTargetPlatform`. This method runs at build
-    // time, where the platform is known.
-    //
-    // WHY IT MATTERS: the tokens name Segoe UI Variable, which does not exist
-    // on macOS. The fallback chain covered that — but macOS then rendered its
-    // THIRD choice, and which face that resolved to depended on whether the
-    // build looked fonts up by family name or by asset. Naming the platform's
-    // own face first makes the result the same in both builds.
     final bool mac = defaultTargetPlatform == TargetPlatform.macOS;
     final String resolved = mac ? _macEquivalent(family) : family;
     final List<String> resolvedFallback =
@@ -96,10 +85,6 @@ class TpTextStyleSpec {
   }
 }
 
-/// The macOS face for a Windows family name.
-///
-/// Only the three families the tokens actually use; anything else is passed
-/// through so a caller-supplied family is never silently replaced.
 String _macEquivalent(String family) {
   switch (family) {
     case 'Segoe UI Variable Text':
@@ -115,13 +100,9 @@ String _macEquivalent(String family) {
   }
 }
 
-/// The macOS fallback chain for a Windows one.
-///
-/// Each platform's chain stays within its own faces before crossing over, so a
-/// missing primary degrades to a face the user recognises.
 List<String> _macFallback(List<String> fallback) {
   if (fallback.contains('SF Pro Text') || fallback.contains('SF Mono')) {
-    return fallback;  // already a macOS chain
+    return fallback;
   }
   if (fallback.contains('Consolas') || fallback.contains('Cascadia Mono')) {
     return const <String>['Menlo', 'Monaco', 'PingFang SC'];
@@ -129,11 +110,11 @@ List<String> _macFallback(List<String> fallback) {
   return const <String>['SF Pro Text', 'PingFang SC', 'Helvetica Neue'];
 }
 
-/// The type ramp (docs/VISUAL_SPEC.md §2.2).
+/// The type ramp.
 class TpTypography {
   const TpTypography._();
 
-  /// 12/16 · 400. Card descriptions, timestamps, badges.
+  /// 12/16 · 400. Timestamps, units, contrast warnings, quiet metadata.
   static const TpTextStyleSpec caption = TpTextStyleSpec(
     size: 12,
     lineHeight: 16,
@@ -141,7 +122,7 @@ class TpTypography {
     family: TpFontFamily.uiText,
   );
 
-  /// 14/20 · 400. Body text, control text, list primary text.
+  /// 14/20 · 400. Body text, control text, list primary text (crisp CJK).
   static const TpTextStyleSpec body = TpTextStyleSpec(
     size: 14,
     lineHeight: 20,
@@ -149,7 +130,7 @@ class TpTypography {
     family: TpFontFamily.uiText,
   );
 
-  /// 14/20 · 600. Group headers, emphasised names.
+  /// 14/20 · 600. Script names, section titles, primary button labels.
   static const TpTextStyleSpec bodyStrong = TpTextStyleSpec(
     size: 14,
     lineHeight: 20,
@@ -165,16 +146,36 @@ class TpTypography {
     family: TpFontFamily.uiText,
   );
 
-  /// 20/28 · 600. Dialog titles.
+  /// 16/22 · 600. Inspector item header, dialog titles.
   static const TpTextStyleSpec subtitle = TpTextStyleSpec(
-    size: 20,
+    size: 16,
+    lineHeight: 22,
+    weight: FontWeight.w600,
+    family: TpFontFamily.uiText,
+  );
+
+  /// 22/28 · 600. Top-level page titles (Market, Logs, Settings).
+  static const TpTextStyleSpec title = TpTextStyleSpec(
+    size: 22,
     lineHeight: 28,
     weight: FontWeight.w600,
     family: TpFontFamily.uiDisplay,
+    useTabularFigures: true,
+    tracking: -0.015,
   );
 
-  /// 28/36 · 600. Page titles.
-  static const TpTextStyleSpec title = TpTextStyleSpec(
+  /// 24/30 · 600 · tabular. Highlighted numeric metrics.
+  static const TpTextStyleSpec figure = TpTextStyleSpec(
+    size: 24,
+    lineHeight: 30,
+    weight: FontWeight.w600,
+    family: TpFontFamily.uiDisplay,
+    useTabularFigures: true,
+    tracking: -0.02,
+  );
+
+  /// 28/36 · 600. Legacy role retained for migration compatibility.
+  static const TpTextStyleSpec headline = TpTextStyleSpec(
     size: 28,
     lineHeight: 36,
     weight: FontWeight.w600,
@@ -182,38 +183,19 @@ class TpTypography {
     tracking: -0.02,
   );
 
-  /// 30/36 · 600 · tabular. The figures under the stage strip.
-  static const TpTextStyleSpec figure = TpTextStyleSpec(
-    size: 30,
-    lineHeight: 36,
-    weight: FontWeight.w600,
-    family: TpFontFamily.uiDisplay,
-    useTabularFigures: true,
-    tracking: -0.02,
-  );
-
-  /// 48/56 · 700. Second-level stage headline (a page's own name).
-  static const TpTextStyleSpec headline = TpTextStyleSpec(
-    size: 48,
-    lineHeight: 56,
-    weight: FontWeight.w700,
-    family: TpFontFamily.uiDisplay,
-    tracking: -0.03,
-  );
-
-  /// 64/72 · 700. The one sentence on the project stage.
+  /// 36/44 · 700. Legacy display role retained for migration compatibility.
   static const TpTextStyleSpec display = TpTextStyleSpec(
-    size: 64,
-    lineHeight: 72,
+    size: 36,
+    lineHeight: 44,
     weight: FontWeight.w700,
     family: TpFontFamily.uiDisplay,
-    tracking: -0.03,
+    tracking: -0.025,
   );
 
-  /// 13/20 · 400. Code, paths, script output.
+  /// 13/19 · 400 · tabular. Code, paths, hex values, durations, error traces.
   static const TpTextStyleSpec mono = TpTextStyleSpec(
     size: 13,
-    lineHeight: 20,
+    lineHeight: 19,
     weight: FontWeight.w400,
     family: TpFontFamily.mono,
     fallback: TpFontFamily.monoFallback,

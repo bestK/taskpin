@@ -13,19 +13,19 @@ import '../tokens/typography.dart';
 import '../util/focus.dart';
 import 'ui.dart';
 
-/// Button variants (docs/VISUAL_SPEC.md §6.2).
+/// Button variants.
 enum TpButtonVariant {
-  /// The one action a screen is for. A pill in the text colour.
+  /// Primary screen action: Instrument Petrol fill with high-contrast label.
   primary,
 
-  /// Default button. A raised near-black pill, no outline.
+  /// Standard machined desktop button with 1 px outline + bottom bevel edge.
   standard,
 
   /// Borderless. Accent text, subtle hover.
   text,
 
-  /// Square icon button, 32 x 32. Icon is required. Use [TpButton.label] as
-  /// the tooltip.
+  /// Square icon button, 32 x 32 (28 x 28 when [TpButton.compact] is true).
+  /// Use [TpButton.label] as the tooltip.
   icon,
 }
 
@@ -38,6 +38,7 @@ class TpButton extends StatefulWidget {
     this.icon,
     this.variant = TpButtonVariant.standard,
     this.size = TpControlSize.control,
+    this.compact = false,
     this.expand = false,
     this.enabled = true,
   });
@@ -53,8 +54,11 @@ class TpButton extends StatefulWidget {
 
   final TpButtonVariant variant;
 
-  /// Height. Defaults to 32.
+  /// Height when [compact] is false. Defaults to 32.
   final double size;
+
+  /// Dense 28 px toolbar sizing.
+  final bool compact;
 
   /// Stretch to fill the available width.
   final bool expand;
@@ -126,26 +130,42 @@ class _TpButtonState extends State<TpButton> {
       children: parts,
     );
 
-    final double height = isIcon ? TpControlSize.iconButton : widget.size;
+    final double height = isIcon
+        ? (widget.compact
+            ? TpControlSize.iconButtonCompact
+            : TpControlSize.iconButton)
+        : (widget.compact ? TpControlSize.controlCompact : widget.size);
 
+    final bool fillWidth = isIcon || widget.expand;
     Widget body = AnimatedContainer(
       duration: TpMotion.resolve(context, TpMotion.fast),
       curve: TpMotion.linear,
       height: height,
-      width: isIcon ? TpControlSize.iconButton : null,
+      width: isIcon ? height : null,
       padding: isIcon
           ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: TpSpacing.s16),
-      alignment: Alignment.center,
-      // Every button is a pill: on the stage the shape alone separates an
-      // action from a field (fields keep the 8 px control radius).
+          : EdgeInsets.symmetric(
+              horizontal: widget.compact ? TpSpacing.s12 : TpSpacing.s16,
+            ),
+      alignment: fillWidth ? Alignment.center : null,
       decoration: BoxDecoration(
         color: skin.background,
-        borderRadius: TpRadius.chip,
+        borderRadius: TpRadius.control,
         border: skin.border,
       ),
-      child: content,
+      child: fillWidth
+          ? content
+          : Center(widthFactor: 1.0, child: content),
     );
+
+    if (skin.bottomEdge != null) {
+      body = tpWithBottomEdge(
+        body,
+        color: skin.bottomEdge!,
+        width: 1,
+        radius: TpRadius.control,
+      );
+    }
 
     if (widget.expand) {
       body = SizedBox(width: double.infinity, child: body);
@@ -162,7 +182,7 @@ class _TpButtonState extends State<TpButton> {
         onPointerUp: interactive ? (_) => _setPressed(false) : null,
         onPointerCancel: interactive ? (_) => _setPressed(false) : null,
         child: TpFocusRing(
-          radius: TpRadius.chip,
+          radius: TpRadius.control,
           enabled: interactive,
           onTap: interactive ? widget.onPressed : null,
           child: body,
@@ -206,13 +226,13 @@ class _TpButtonSkin {
           return _TpButtonSkin(
             background: t.control.fill,
             foreground: t.text.disabled,
-            border: null,
+            border: Border.all(color: t.control.stroke),
           );
         case TpButtonVariant.standard:
           return _TpButtonSkin(
             background: t.control.fill,
             foreground: t.text.disabled,
-            border: null,
+            border: Border.all(color: t.control.stroke),
           );
         case TpButtonVariant.text:
           return _TpButtonSkin(
@@ -242,7 +262,10 @@ class _TpButtonSkin {
         return _TpButtonSkin(
           background: bg,
           foreground: t.text.primary,
-          border: null,
+          border: Border.all(
+            color: hovered ? t.stroke.strong : t.control.stroke,
+          ),
+          bottomEdge: pressed ? null : t.control.strokeBottom,
         );
       case TpButtonVariant.text:
         return _TpButtonSkin(

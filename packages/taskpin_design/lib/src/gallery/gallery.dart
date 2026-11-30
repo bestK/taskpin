@@ -25,8 +25,6 @@ import '../models/bar_span.dart';
 import '../models/param_decl.dart';
 import '../theme/taskpin_theme.dart';
 import '../tokens/bar_tokens.dart';
-import '../tokens/elevation.dart';
-import '../tokens/primitives.dart';
 import '../tokens/radius.dart';
 import '../tokens/spacing.dart';
 import '../tokens/typography.dart';
@@ -51,7 +49,6 @@ class _TaskPinGalleryState extends State<TaskPinGallery> {
   late Brightness _brightness = widget.initialBrightness;
 
   // Demo state, so interactive components have something real to show.
-  int _selectedNav = 0;
   int _selectedGridRow = 0;
   bool _switchOn = true;
   bool _switchOff = false;
@@ -351,35 +348,6 @@ class _TaskPinGalleryState extends State<TaskPinGallery> {
           style: TpTypography.caption.toTextStyle(tabular: true).copyWith(
                 color: t.text.disabled,
               ),
-        ),
-      ],
-    );
-  }
-
-  Widget _ramp(TaskPinTheme t, String name, List<Color> steps) {
-    return Row(
-      children: <Widget>[
-        SizedBox(
-          width: 64,
-          child: Text(
-            name,
-            style: TpTypography.caption.toTextStyle().copyWith(
-                  color: t.text.tertiary,
-                ),
-          ),
-        ),
-        Expanded(
-          child: Row(
-            children: <Widget>[
-              for (final Color c in steps)
-                Expanded(
-                  child: Container(
-                    height: 24,
-                    color: c,
-                  ),
-                ),
-            ],
-          ),
         ),
       ],
     );
@@ -734,6 +702,67 @@ class _TaskPinGalleryState extends State<TaskPinGallery> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          TpText('NavRail (expanded & compact)'),
+          const SizedBox(height: TpSpacing.s8),
+          SizedBox(
+            height: 220,
+            child: Row(
+              children: <Widget>[
+                TpNavRail(
+                  compact: false,
+                  destinations: <TpNavDestination>[
+                    TpNavDestination(
+                      label: 'Signals',
+                      icon: TpIcons.signals,
+                      route: '/signals',
+                      badgeCount: 4,
+                    ),
+                    TpNavDestination(
+                      label: 'Market',
+                      icon: TpIcons.market,
+                      route: '/market',
+                    ),
+                    TpNavDestination(
+                      label: 'Logs',
+                      icon: TpIcons.diagnostics,
+                      route: '/logs',
+                      badgeCount: 2,
+                      badgeCritical: true,
+                    ),
+                  ],
+                  selectedRoute: '/signals',
+                  onSelect: (_) {},
+                ),
+                const SizedBox(width: TpSpacing.s16),
+                TpNavRail(
+                  compact: true,
+                  destinations: <TpNavDestination>[
+                    TpNavDestination(
+                      label: 'Signals',
+                      icon: TpIcons.signals,
+                      route: '/signals',
+                      badgeCount: 4,
+                    ),
+                    TpNavDestination(
+                      label: 'Market',
+                      icon: TpIcons.market,
+                      route: '/market',
+                    ),
+                    TpNavDestination(
+                      label: 'Logs',
+                      icon: TpIcons.diagnostics,
+                      route: '/logs',
+                      badgeCount: 2,
+                      badgeCritical: true,
+                    ),
+                  ],
+                  selectedRoute: '/signals',
+                  onSelect: (_) {},
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: TpSpacing.s16),
           TpText('TopNav'),
           const SizedBox(height: TpSpacing.s8),
           TpTopNav(

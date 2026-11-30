@@ -47,6 +47,7 @@ export 'src/models/param_decl.dart';
 // Utilities
 export 'src/util/avatar_color.dart';
 export 'src/util/color_hex.dart';
+export 'src/util/contrast.dart';
 export 'src/util/focus.dart';
 
 // Components

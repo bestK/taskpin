@@ -211,6 +211,21 @@ void main() {
             ],
             onChanged: (_) {},
           ),
+      'TpNavRail': () => SizedBox(
+            height: 200,
+            child: TpNavRail(
+              compact: false,
+              destinations: <TpNavDestination>[
+                TpNavDestination(
+                  label: 'Signals',
+                  icon: TpIcons.signals,
+                  route: '/signals',
+                ),
+              ],
+              selectedRoute: '/signals',
+              onSelect: (_) {},
+            ),
+          ),
       'TpTopNav': () => TpTopNav(
             destinations: <TpNavDestination>[
               TpNavDestination(

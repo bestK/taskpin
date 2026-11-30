@@ -15,7 +15,7 @@ import '../util/focus.dart';
 import 'ui.dart';
 
 /// Below this card width the trailing control moves under the title.
-const double kTpSettingsWrapWidth = 476;
+const double kTpSettingsWrapWidth = TpControlSize.settingsCardWrapWidth;
 
 /// Layout of one settings row: optional leading icon, title and description,
 /// and a trailing control. Used by [TpSettingsCard] and [TpSettingsExpander].
@@ -165,7 +165,10 @@ class TpSettingsCard extends StatelessWidget {
           constraints: const BoxConstraints(
             minHeight: TpControlSize.settingsCardMin,
           ),
-          padding: const EdgeInsets.all(TpSpacing.surfacePadding),
+          padding: const EdgeInsets.symmetric(
+            horizontal: TpSpacing.surfacePadding,
+            vertical: TpSpacing.s12,
+          ),
           alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
             color: clickable && hovered ? theme.control.fillHover : theme.bg.card,
@@ -244,7 +247,10 @@ class _TpSettingsExpanderState extends State<TpSettingsExpander> {
               constraints: const BoxConstraints(
                 minHeight: TpControlSize.settingsCardMin,
               ),
-              padding: const EdgeInsets.all(TpSpacing.surfacePadding),
+              padding: const EdgeInsets.symmetric(
+                horizontal: TpSpacing.surfacePadding,
+                vertical: TpSpacing.s12,
+              ),
               alignment: Alignment.centerLeft,
               decoration: BoxDecoration(
                 color: hovered ? theme.control.fillHover : Colors.transparent,
@@ -351,14 +357,10 @@ class TpSettingsSection extends StatelessWidget {
         children: <Widget>[
           Padding(
             padding: const EdgeInsets.only(bottom: TpSpacing.sectionBottom),
-            // A section label, not a second headline: small, quiet, and set
-            // apart by tracking rather than by weight.
             child: Text(
               title,
-              style: TpTypography.caption.toTextStyle().copyWith(
-                    color: theme.text.tertiary,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.8,
+              style: TpTypography.bodyStrong.toTextStyle().copyWith(
+                    color: theme.text.primary,
                   ),
             ),
           ),

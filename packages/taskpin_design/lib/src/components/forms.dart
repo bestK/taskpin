@@ -1034,31 +1034,39 @@ class TpSwitch extends StatelessWidget {
     final String? d = description;
     final bool interactive = enabled && onChanged != null;
 
-    // 46 x 26 pill with a 20 px white knob. On: success green, so "pinned"
-    // reads the same colour as "running" everywhere. Off: the strong stroke
-    // colour as a solid track. The knob travels on the spring curve, which
-    // overshoots a little and settles.
+    // Compact 36 x 20 pill with a 14 px knob. On: accent fill with onFill knob.
+    // Off: machined control fill with a crisp 1 px strokeStrong outline and
+    // secondary knob. Smooth decelerate transition (no spring overshoot).
     final Color trackFill = interactive
-        ? (value ? theme.status.success : theme.control.strokeStrong)
+        ? (value ? theme.accent.fill : theme.control.fill)
         : theme.control.fill;
-    final Color knob = interactive ? theme.switchKnob : theme.text.disabled;
+    final Border? trackBorder = value && interactive
+        ? null
+        : Border.all(
+            color: interactive ? theme.control.strokeStrong : theme.stroke.card,
+          );
+    final Color knob = interactive
+        ? (value ? theme.accent.onFill : theme.text.secondary)
+        : theme.text.disabled;
     final double inset =
         (TpControlSize.switchHeight - TpControlSize.switchKnob) / 2;
 
     final Widget track = AnimatedContainer(
       duration: TpMotion.resolve(context, TpMotion.base),
+      curve: TpMotion.resolveCurve(context, TpMotion.standard),
       width: TpControlSize.switchWidth,
       height: TpControlSize.switchHeight,
       decoration: BoxDecoration(
         color: trackFill,
         borderRadius: TpRadius.chip,
+        border: trackBorder,
       ),
       child: AnimatedAlign(
-        duration: TpMotion.resolve(context, const Duration(milliseconds: 350)),
-        curve: TpMotion.resolveCurve(context, TpMotion.spring),
+        duration: TpMotion.resolve(context, TpMotion.base),
+        curve: TpMotion.resolveCurve(context, TpMotion.standard),
         alignment: value ? Alignment.centerRight : Alignment.centerLeft,
         child: Padding(
-          padding: EdgeInsets.all(inset),
+          padding: EdgeInsets.symmetric(horizontal: inset - (trackBorder == null ? 0 : 1)),
           child: Container(
             width: TpControlSize.switchKnob,
             height: TpControlSize.switchKnob,
@@ -1158,7 +1166,7 @@ class TpSegmentedControl<T> extends StatelessWidget {
           padding: const EdgeInsets.all(TpSpacing.s2),
           decoration: BoxDecoration(
             color: theme.bg.cardSecondary,
-            borderRadius: TpRadius.card,
+            borderRadius: TpRadius.control,
             border: Border.all(color: theme.stroke.divider),
           ),
           child: Row(
@@ -1198,7 +1206,7 @@ class _TpSegment extends StatelessWidget {
 
     return TpHoverBuilder(
       builder: (BuildContext context, bool hovered) => TpFocusRing(
-        radius: BorderRadius.circular(TpRadius.cardValue),
+        radius: TpRadius.segment,
         enabled: enabled,
         onTap: enabled ? onTap : null,
         child: AnimatedContainer(
@@ -1208,15 +1216,17 @@ class _TpSegment extends StatelessWidget {
           decoration: BoxDecoration(
             color: selected
                 ? theme.bg.card
-                : (hovered ? theme.bg.window : Colors.transparent),
-            borderRadius: BorderRadius.circular(TpRadius.cardValue),
+                : (hovered ? theme.subtle.hover : Colors.transparent),
+            borderRadius: TpRadius.segment,
             border: selected
                 ? Border.all(color: theme.stroke.card)
                 : Border.all(color: Colors.transparent),
           ),
           child: Text(
             label,
-            style: TpTypography.body.toTextStyle().copyWith(
+            style: (selected ? TpTypography.bodyStrong : TpTypography.body)
+                .toTextStyle()
+                .copyWith(
                   color: selected
                       ? theme.text.primary
                       : (enabled ? theme.text.secondary : theme.text.disabled),

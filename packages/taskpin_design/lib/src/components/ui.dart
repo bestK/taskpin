@@ -68,10 +68,22 @@ class TpIcons {
   static IconData get download => _windows ? _downloadWin : Icons.download_outlined;
   static const IconData _playWin = IconData(0xE768, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
   static IconData get play => _windows ? _playWin : Icons.play_arrow;
+  static const IconData _pauseWin = IconData(0xE769, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
+  static IconData get pause => _windows ? _pauseWin : Icons.pause;
   static const IconData _pinWin = IconData(0xE718, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
   static IconData get pin => _windows ? _pinWin : Icons.push_pin_outlined;
   static const IconData _unpinWin = IconData(0xE77A, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
   static IconData get unpin => _windows ? _unpinWin : Icons.push_pin;
+  static const IconData _lightModeWin = IconData(0xE706, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
+  static IconData get lightMode => _windows ? _lightModeWin : Icons.light_mode_outlined;
+  static const IconData _darkModeWin = IconData(0xE708, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
+  static IconData get darkMode => _windows ? _darkModeWin : Icons.dark_mode_outlined;
+  static const IconData _systemThemeWin = IconData(0xE793, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
+  static IconData get systemTheme => _windows ? _systemThemeWin : Icons.contrast;
+  static const IconData _arrowUpWin = IconData(0xE74A, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
+  static IconData get arrowUp => _windows ? _arrowUpWin : Icons.arrow_upward;
+  static const IconData _arrowDownWin = IconData(0xE74B, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);
+  static IconData get arrowDown => _windows ? _arrowDownWin : Icons.arrow_downward;
 
   // Disclosure
   static const IconData _chevronDownWin = IconData(0xE70D, fontFamily: 'Segoe Fluent Icons', fontFamilyFallback: <String>['Segoe MDL2 Assets']);

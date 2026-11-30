@@ -40,17 +40,258 @@ class TpNavDestination {
   final bool badgeCritical;
 }
 
-/// The centered top navigation of the stage world.
+/// Collapsible left navigation rail for the desktop workbench.
 ///
-/// [TpControlSize.topNav] high, on the window ground with a hairline under
-/// it. Destinations are plain 13 px words centred in the bar, the way a
-/// product site names its sections: the selected one is `text.primary` at
-/// 600, the rest `text.secondary`, and a 2 px pill under the selected word
-/// grows in when the route changes. A count follows a label in the critical
-/// colour when [TpNavDestination.badgeCritical] is set; plain counts are not
-/// shown here (the page itself says how many projects there are).
+/// Expands to [TpControlSize.navWidth] (164 px) on wide windows and collapses
+/// to [TpControlSize.navCompactWidth] (52 px, icon-only with tooltips) below
+/// [collapseBreakpoint] (default 1040 px), unless [compact] is forced.
 ///
-/// [leading] and [trailing] sit at the two ends and do not push the centre.
+/// Active items show a 2 px left [TaskPinTheme.accent] indicator bar and
+/// [TaskPinTheme.navActive] fill. Both critical and non-critical [badgeCount]
+/// values are rendered.
+class TpNavRail extends StatelessWidget {
+  const TpNavRail({
+    super.key,
+    required this.destinations,
+    required this.selectedRoute,
+    required this.onSelect,
+    this.compact,
+    this.collapseBreakpoint = TpControlSize.navCollapseBreakpoint,
+    this.footer = const <Widget>[],
+  });
+
+  final List<TpNavDestination> destinations;
+  final String selectedRoute;
+  final ValueChanged<String> onSelect;
+
+  /// Explicit compact override. When null, collapses automatically below
+  /// [collapseBreakpoint].
+  final bool? compact;
+
+  /// Window width below which the rail collapses to icons only.
+  final double collapseBreakpoint;
+
+  /// Bottom-anchored actions (e.g. Diagnostics, Bars Active, Theme toggle).
+  final List<Widget> footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final TaskPinTheme theme = TaskPinTheme.of(context);
+    final bool isCompact =
+        compact ?? (MediaQuery.sizeOf(context).width < collapseBreakpoint);
+    final double width =
+        isCompact ? TpControlSize.navCompactWidth : TpControlSize.navWidth;
+
+    return Container(
+      width: width,
+      decoration: BoxDecoration(
+        color: theme.bg.window,
+        border: Border(right: BorderSide(color: theme.stroke.divider)),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: isCompact ? TpSpacing.s6 : TpSpacing.s8,
+        vertical: TpSpacing.s8,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          for (int i = 0; i < destinations.length; i++) ...<Widget>[
+            if (i > 0) const SizedBox(height: TpSpacing.s2),
+            _TpNavRailItem(
+              destination: destinations[i],
+              selected: destinations[i].route == selectedRoute,
+              compact: isCompact,
+              onTap: () => onSelect(destinations[i].route),
+            ),
+          ],
+          const Spacer(),
+          if (footer.isNotEmpty) ...<Widget>[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: TpSpacing.s8),
+              child: TpDivider(),
+            ),
+            for (int i = 0; i < footer.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(height: TpSpacing.s4),
+              footer[i],
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TpNavRailItem extends StatelessWidget {
+  const _TpNavRailItem({
+    required this.destination,
+    required this.selected,
+    required this.compact,
+    required this.onTap,
+  });
+
+  final TpNavDestination destination;
+  final bool selected;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final TaskPinTheme theme = TaskPinTheme.of(context);
+    final int? count = destination.badgeCount;
+    final bool hasBadge = count != null && count > 0;
+    final bool critical = destination.badgeCritical;
+
+    return TpHoverBuilder(
+      builder: (BuildContext context, bool hovered) {
+        final Color bg = selected
+            ? theme.navActive
+            : (hovered ? theme.subtle.hover : Colors.transparent);
+        final Color iconColor = selected
+            ? theme.accent.text
+            : (hovered ? theme.text.primary : theme.text.secondary);
+        final Color labelColor = selected
+            ? theme.navActiveText
+            : (hovered ? theme.text.primary : theme.text.secondary);
+
+        final Widget item = TpFocusRing(
+          radius: TpRadius.control,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: TpMotion.resolve(context, TpMotion.fast),
+            curve: TpMotion.linear,
+            height: TpControlSize.navItem,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: TpRadius.control,
+            ),
+            child: Stack(
+              children: <Widget>[
+                if (selected)
+                  Positioned(
+                    left: 0,
+                    top: 8,
+                    bottom: 8,
+                    child: Container(
+                      width: 2,
+                      decoration: BoxDecoration(
+                        color: theme.accent.fill,
+                        borderRadius: TpRadius.chip,
+                      ),
+                    ),
+                  ),
+                if (compact)
+                  Center(
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        Icon(destination.icon, size: 16, color: iconColor),
+                        if (hasBadge)
+                          Positioned(
+                            right: -7,
+                            top: -6,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: critical
+                                    ? theme.status.critical
+                                    : theme.bg.cardSecondary,
+                                borderRadius: TpRadius.chip,
+                                border: critical
+                                    ? null
+                                    : Border.all(color: theme.stroke.card),
+                              ),
+                              child: Text(
+                                count > 99 ? '99+' : '$count',
+                                style: TpTypography.caption
+                                    .toTextStyle(tabular: true)
+                                    .copyWith(
+                                      fontSize: 10,
+                                      height: 1.1,
+                                      fontWeight: FontWeight.w600,
+                                      color: critical
+                                          ? theme.accent.onFill
+                                          : theme.text.secondary,
+                                    ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TpSpacing.s12,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(destination.icon, size: 16, color: iconColor),
+                        const SizedBox(width: TpSpacing.s8),
+                        Expanded(
+                          child: Text(
+                            destination.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: (selected
+                                    ? TpTypography.bodyStrong
+                                    : TpTypography.body)
+                                .toTextStyle()
+                                .copyWith(color: labelColor),
+                          ),
+                        ),
+                        if (hasBadge) ...<Widget>[
+                          const SizedBox(width: TpSpacing.s6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: TpSpacing.s6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: critical
+                                  ? theme.status.critical
+                                  : theme.bg.cardSecondary,
+                              borderRadius: TpRadius.chip,
+                              border: critical
+                                  ? null
+                                  : Border.all(color: theme.stroke.card),
+                            ),
+                            child: Text(
+                              '$count',
+                              style: TpTypography.caption
+                                  .toTextStyle(tabular: true)
+                                  .copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: critical
+                                        ? theme.accent.onFill
+                                        : theme.text.secondary,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+
+        if (compact) {
+          return Tooltip(
+            message: hasBadge ? '${destination.label} ($count)' : destination.label,
+            child: item,
+          );
+        }
+        return item;
+      },
+    );
+  }
+}
+
+/// Legacy centered top navigation bar retained for migration compatibility.
 class TpTopNav extends StatelessWidget {
   const TpTopNav({
     super.key,
@@ -190,120 +431,25 @@ class _TpTopNavItem extends StatelessWidget {
   }
 }
 
-/// The stage behind a page's opening: a soft radial glow on the window
-/// ground, and a spotlight that drifts slowly from side to side.
-///
-/// [animate] false holds the spotlight still, and so does reduced motion. The
-/// drift repeats forever, so widget tests (which wait for the frame to
-/// settle) run with reduced motion or pass false.
-class TpStageBackdrop extends StatefulWidget {
-  const TpStageBackdrop({super.key, this.animate = true});
+/// Legacy stage backdrop retained as a zero-overhead static wrapper during
+/// migration (no spotlight drift or radial glow).
+class TpStageBackdrop extends StatelessWidget {
+  const TpStageBackdrop({super.key, this.animate = false});
 
   final bool animate;
 
   @override
-  State<TpStageBackdrop> createState() => _TpStageBackdropState();
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
-class _TpStageBackdropState extends State<TpStageBackdrop>
-    with SingleTickerProviderStateMixin {
-  /// One slow sweep from the left edge to the right, then still. A keynote
-  /// spotlight settles; it does not loop, and a window that repaints forever
-  /// is a window that never lets the frame settle (tests included).
-  late final AnimationController _drift =
-      AnimationController(vsync: this, duration: TpMotion.drift, value: 0);
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(TpStageBackdrop oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync();
-  }
-
-  void _sync() {
-    final bool run = widget.animate && !TpMotion.reduced(context);
-    if (!run) {
-      if (_drift.isAnimating) _drift.stop();
-      _drift.value = 0.5;
-    } else if (_drift.isDismissed) {
-      _drift.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _drift.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final TaskPinTheme theme = TaskPinTheme.of(context);
-    return IgnorePointer(
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0, 0.24),
-                radius: 0.9,
-                colors: <Color>[
-                  theme.stageGlow,
-                  theme.stageMid,
-                  theme.bg.window,
-                ],
-                stops: const <double>[0, 0.62, 1],
-              ),
-            ),
-          ),
-          AnimatedBuilder(
-            animation: _drift,
-            builder: (BuildContext context, Widget? child) {
-              final double t =
-                  Curves.easeInOut.transform(_drift.value) * 2 - 1;
-              return Align(
-                alignment: Alignment(t * 0.16, -1.4),
-                child: child,
-              );
-            },
-            child: FractionallySizedBox(
-              widthFactor: 0.7,
-              heightFactor: 1.3,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    colors: <Color>[
-                      theme.spotlight,
-                      theme.spotlight.withAlpha(0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Fades a block in while it rises into place, after [delay].
-///
-/// One controller covers delay plus travel, with the delay expressed as an
-/// [Interval], so there is no timer left pending. [lift] adds the slab's
-/// larger rise and a 0.96 to 1 scale. Reduced motion shows the block at rest.
-class TpEntrance extends StatefulWidget {
+/// Legacy entrance wrapper retained as a zero-ceremony pass-through during
+/// migration (no fade/rise stagger).
+class TpEntrance extends StatelessWidget {
   const TpEntrance({
     super.key,
     required this.child,
     this.delay = Duration.zero,
-    this.duration = TpMotion.entrance,
+    this.duration = Duration.zero,
     this.lift = false,
   });
 
@@ -313,63 +459,7 @@ class TpEntrance extends StatefulWidget {
   final bool lift;
 
   @override
-  State<TpEntrance> createState() => _TpEntranceState();
-}
-
-class _TpEntranceState extends State<TpEntrance>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: widget.delay + widget.duration,
-  );
-  late final Animation<double> _t = CurvedAnimation(
-    parent: _c,
-    curve: Interval(
-      widget.delay.inMicroseconds /
-          (widget.delay + widget.duration).inMicroseconds,
-      1,
-      curve: TpMotion.stage,
-    ),
-  );
-  bool _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_started) return;
-    _started = true;
-    if (TpMotion.reduced(context)) {
-      _c.value = 1;
-    } else {
-      _c.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final double rise = widget.lift ? 40 : 18;
-    return AnimatedBuilder(
-      animation: _t,
-      builder: (BuildContext context, Widget? child) {
-        final double v = _t.value;
-        Widget out = Transform.translate(
-          offset: Offset(0, (1 - v) * rise),
-          child: child,
-        );
-        if (widget.lift) {
-          out = Transform.scale(scale: 0.96 + 0.04 * v, child: out);
-        }
-        return Opacity(opacity: v.clamp(0.0, 1.0), child: out);
-      },
-      child: widget.child,
-    );
-  }
+  Widget build(BuildContext context) => child;
 }
 
 /// One segment of a breadcrumb. [onTap] is null on the last segment.

@@ -1,4 +1,4 @@
-// Spacing scale, 4 px base (docs/VISUAL_SPEC.md §3.1).
+// Spacing scale (4 px base) and compact desktop instrument control sizes.
 
 import 'package:flutter/painting.dart';
 
@@ -34,81 +34,86 @@ class TpSpacing {
   /// Between two content blocks.
   static const double blockGap = s12;
 
-  /// Inside cards and dialogs.
+  /// Inside panels, cards and dialogs.
   static const double surfacePadding = s16;
 
-  /// Between settings cards in a section.
+  /// Between stacked settings rows/cards in a section.
   static const double settingsCardGap = s4;
 
   /// Above a settings section header.
-  static const double sectionTop = s30;
+  static const double sectionTop = s20;
 
   /// Below a settings section header.
-  static const double sectionBottom = s6;
+  static const double sectionBottom = s8;
 
   /// Page side margin when the window is narrower than 1000.
-  static const double pageMarginNarrow = s24;
+  static const double pageMarginNarrow = s20;
 
   /// Page side margin otherwise.
-  static const double pageMarginWide = s36;
+  static const double pageMarginWide = s24;
 
-  /// Maximum width of page content.
-  static const double pageMaxWidth = 1000;
+  /// Maximum width of centered page content (Market / Settings).
+  static const double pageMaxWidth = 1080;
 
   static const EdgeInsets cardPadding = EdgeInsets.all(surfacePadding);
   static const EdgeInsets controlPadding =
       EdgeInsets.symmetric(horizontal: s12);
 }
 
-/// Component heights and widths (docs/VISUAL_SPEC.md §3.2).
+/// Compact desktop instrument component dimensions.
 class TpControlSize {
   const TpControlSize._();
 
-  /// Buttons, inputs, selects.
+  /// Standard buttons, inputs, selects.
   static const double control = 32;
 
-  /// List row without a subtitle.
-  static const double listRow = 40;
+  /// Dense toolbar buttons and inline controls.
+  static const double controlCompact = 28;
 
-  /// List row with a subtitle.
+  /// Single-line list / roster row.
+  static const double listRow = 48;
+
+  /// Two-line list row (title + subtitle).
   static const double listRowTwoLine = 60;
 
-  /// Settings card minimum height.
-  static const double settingsCardMin = 68;
+  /// Compact settings row/card minimum height.
+  static const double settingsCardMin = 48;
 
-  /// Navigation item.
-  /// Navigation item height (docs/VISUAL_SPEC.md section 5.1).
-  static const double navItem = 40;
+  /// Navigation rail item height.
+  static const double navItem = 36;
 
-  /// Expanded navigation rail width.
-  static const double navWidth = 240;
+  /// Expanded left navigation rail width.
+  static const double navWidth = 164;
 
-  /// Collapsed navigation rail width (icons only).
-  static const double navCompactWidth = 48;
+  /// Collapsed left navigation rail width (icons only).
+  static const double navCompactWidth = 52;
 
-  /// Window title bar.
+  /// Window width below which [TpNavRail] collapses to icons only.
+  static const double navCollapseBreakpoint = 1040;
+
+  /// Toolbar height.
   static const double titleBar = 32;
 
-  /// Switch width.
-  static const double switchWidth = 46;
+  /// Compact switch width.
+  static const double switchWidth = 36;
 
-  /// Switch height.
-  static const double switchHeight = 26;
+  /// Compact switch height.
+  static const double switchHeight = 20;
 
   /// Switch knob diameter.
-  static const double switchKnob = 20;
+  static const double switchKnob = 14;
 
-  /// Centered top navigation bar.
-  static const double topNav = 52;
+  /// Legacy top nav bar height (kept for migration compatibility).
+  static const double topNav = 44;
 
-  /// Icon button edge.
+  /// Standard square icon button edge.
   static const double iconButton = 32;
 
-  /// Width of the window below which the navigation rail collapses.
-  static const double navCollapseBreakpoint = 900;
+  /// Compact square icon button edge.
+  static const double iconButtonCompact = 28;
 
-  /// Width of the settings card below which the trailing control wraps.
-  static const double settingsCardWrapWidth = 476;
+  /// Width of a settings card below which the trailing control wraps.
+  static const double settingsCardWrapWidth = 440;
 
   /// Minimum width of a settings card trailing control.
   static const double settingsTrailingMinWidth = 120;

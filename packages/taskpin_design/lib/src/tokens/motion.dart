@@ -1,4 +1,8 @@
-// Motion durations, curves and the reduced-motion contract (docs/VISUAL_SPEC.md §3.5).
+// Motion durations, curves and the reduced-motion contract.
+//
+// Zero-ceremony motion: fast hover/press (83ms), smooth expand/toggle (167ms),
+// crisp overlay/drawer transitions (220ms). No idle spotlight drift, no
+// theatrical entrance lifts, no spring bounce.
 //
 // Components must call [resolve] or [resolveCurve] so that
 // `MediaQuery.disableAnimations` is honoured.
@@ -14,35 +18,29 @@ class TpMotion {
   /// Hover and press colour changes.
   static const Duration fast = Duration(milliseconds: 83);
 
-  /// Expand, fade.
+  /// Expand, switch toggle, fade.
   static const Duration base = Duration(milliseconds: 167);
 
-  /// Page transitions and dialogs.
-  static const Duration slow = Duration(milliseconds: 250);
+  /// Drawers, dialogs, panel transitions.
+  static const Duration slow = Duration(milliseconds: 220);
 
-  /// Stage entrance: a block rising into place.
-  static const Duration entrance = Duration(milliseconds: 900);
-
-  /// Delay between consecutive rows in a staggered entrance.
-  static const Duration stagger = Duration(milliseconds: 60);
-
-  /// The spotlight's one slow sweep across the stage on open.
-  static const Duration drift = Duration(milliseconds: 9000);
+  /// Deprecated legacy stage constants (collapsed to zero ceremony).
+  static const Duration entrance = Duration.zero;
+  static const Duration stagger = Duration.zero;
+  static const Duration drift = Duration.zero;
 
   /// Colour changes use a linear curve.
   static const Curve linear = Curves.linear;
 
-  /// Expand and fade.
+  /// Expand, switch toggle, and fade.
   static const Curve standard = Cubic(0.0, 0.0, 0.0, 1.0);
 
-  /// Page transitions and dialogs. Same curve as [standard].
+  /// Drawers and dialogs. Same curve as [standard].
   static const Curve decelerate = Cubic(0.0, 0.0, 0.0, 1.0);
 
-  /// Stage entrance: fast start, long soft landing. CSS cubic-bezier(.2,.8,.2,1).
-  static const Curve stage = Cubic(0.2, 0.8, 0.2, 1.0);
-
-  /// Toggle knob: overshoots and settles. CSS cubic-bezier(.3,1.4,.5,1).
-  static const Curve spring = Cubic(0.3, 1.4, 0.5, 1.0);
+  /// Legacy aliases mapped to [standard] (no overshoot).
+  static const Curve stage = standard;
+  static const Curve spring = standard;
 
   /// Whether the platform has asked for reduced motion.
   static bool reduced(BuildContext context) =>

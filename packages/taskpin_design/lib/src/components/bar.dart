@@ -9,8 +9,6 @@
 // If the preview looks right and the bar looks wrong, the two token files have
 // drifted — which is exactly the failure this widget is designed to surface.
 
-import 'dart:ui' show FontFeature;
-
 import 'package:flutter/material.dart';
 
 import '../models/bar_span.dart';
@@ -48,10 +46,13 @@ class TpBarPreviewStrip extends StatelessWidget {
     this.state = TpBarState.running,
     this.platform = TpBarPlatform.windows,
     this.background,
+    this.backgroundOverride,
+    this.surfacePalette,
     this.hovered = false,
     this.width,
     this.height,
     this.showStateStrip = true,
+    this.showBottomStatusBar = false,
     this.showSeparators = true,
   });
 
@@ -64,6 +65,17 @@ class TpBarPreviewStrip extends StatelessWidget {
   /// Item background override, from `bar_bg_color` in config.json.
   final Color? background;
 
+  /// Alias for [background] (takes precedence when both are supplied).
+  final Color? backgroundOverride;
+
+  /// Optional simulated Windows taskbar surface palette (Dark or Light).
+  ///
+  /// When null, preserves 100 % native `TpBarColors` parity. When supplied,
+  /// renders uncoloured spans with [TpTaskbarSurfaceColors.defaultText],
+  /// separators with [TpTaskbarSurfaceColors.divider], and alpha-composites any
+  /// custom [backgroundOverride]/[background] over [TpTaskbarSurfaceColors.surface].
+  final TpTaskbarSurfaceColors? surfacePalette;
+
   /// Whether to draw the hover treatment (fill + hairline).
   final bool hovered;
 
@@ -75,6 +87,11 @@ class TpBarPreviewStrip extends StatelessWidget {
   final double? height;
 
   final bool showStateStrip;
+
+  /// Draws a Win11-style centered 16 x 2 px bottom indicator for error/stale
+  /// states.
+  final bool showBottomStatusBar;
+
   final bool showSeparators;
 
   /// The colour for the state strip.
@@ -98,6 +115,8 @@ class TpBarPreviewStrip extends StatelessWidget {
     final double stripHeight = height ?? m.height;
     final double available = stripHeight - m.padVertical * 2;
     final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final TpTaskbarSurfaceColors? palette = surfacePalette;
+    final Color? customBg = backgroundOverride ?? background;
 
     // The compact strips inside cards are 36 high, leaving 24 px for content.
     // Two 11 px lines at 1.25 do not fit there, so show the first line only
@@ -140,7 +159,7 @@ class TpBarPreviewStrip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           for (final List<TpBarSpan> line in visible)
-            _line(context, line, m, heightMultiplier),
+            _line(context, line, m, heightMultiplier, palette),
         ],
       ),
     );
@@ -151,34 +170,97 @@ class TpBarPreviewStrip extends StatelessWidget {
       body = Opacity(opacity: TpBarTypography.loadingOpacity, child: body);
     }
 
+    final Color baseSurface = palette != null
+        ? (hovered ? palette.segment : palette.surface)
+        : (hovered ? TpBarColors.bgHover : TpBarColors.bg);
+    final Color effectiveColor = customBg == null
+        ? baseSurface
+        : (palette != null
+            ? Color.alphaBlend(customBg, baseSurface)
+            : customBg);
+    final bool hasBottomIndicator = showBottomStatusBar &&
+        (state == TpBarState.error || state == TpBarState.stale);
+
     return Container(
       width: width,
-      height: height ?? m.height,
+      height: stripHeight,
       decoration: BoxDecoration(
-        color: background ??
-            (hovered ? TpBarColors.bgHover : TpBarColors.bg),
+        color: effectiveColor,
         borderRadius: BorderRadius.circular(m.radius),
         border: hovered
             ? Border.symmetric(
-                horizontal: BorderSide(color: TpBarColors.hairline),
+                horizontal: BorderSide(
+                  color: palette?.segmentBorder ?? TpBarColors.hairline,
+                ),
               )
             : null,
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (showStateStrip)
-            Container(
-              width: m.stateStripWidth,
-              color: stateColor(state),
-            ),
-          Expanded(
-            child: Align(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool fixed = width != null;
+          final Widget rowChild;
+          if (fixed) {
+            rowChild = Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: body,
+              ),
+            );
+          } else if (constraints.hasBoundedWidth) {
+            rowChild = Flexible(
+              fit: FlexFit.loose,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 1.0,
+                child: body,
+              ),
+            );
+          } else {
+            rowChild = Align(
               alignment: Alignment.centerLeft,
+              widthFactor: 1.0,
               child: body,
-            ),
-          ),
-        ],
+            );
+          }
+
+          return Stack(
+            fit: StackFit.loose,
+            children: <Widget>[
+              SizedBox(
+                width: fixed ? width : null,
+                height: stripHeight,
+                child: Row(
+                  mainAxisSize: fixed ? MainAxisSize.max : MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    if (showStateStrip)
+                      Container(
+                        width: m.stateStripWidth,
+                        color: stateColor(state),
+                      ),
+                    rowChild,
+                  ],
+                ),
+              ),
+              if (hasBottomIndicator)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 2,
+                  child: Center(
+                    child: Container(
+                      width: 16,
+                      height: 2,
+                      decoration: BoxDecoration(
+                        color: stateColor(state),
+                        borderRadius: TpRadius.chip,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -203,6 +285,7 @@ class TpBarPreviewStrip extends StatelessWidget {
     List<TpBarSpan> spans,
     TpBarMetrics m,
     double? heightMultiplier,
+    TpTaskbarSurfaceColors? palette,
   ) {
     final List<Widget> children = <Widget>[];
 
@@ -219,13 +302,13 @@ class TpBarPreviewStrip extends StatelessWidget {
             child: Container(
               width: m.separatorWidth,
               height: m.separatorHeight,
-              color: TpBarColors.separator,
+              color: palette?.divider ?? TpBarColors.separator,
             ),
           ),
         );
       }
 
-      children.add(_span(context, span, m, heightMultiplier));
+      children.add(_span(context, span, m, heightMultiplier, palette));
     }
 
     // A horizontal scroll view with scrolling disabled clips a line that is
@@ -247,6 +330,7 @@ class TpBarPreviewStrip extends StatelessWidget {
     TpBarSpan span,
     TpBarMetrics m,
     double? heightMultiplier,
+    TpTaskbarSurfaceColors? palette,
   ) {
     if (span.isImage) {
       // The preview cannot resolve the script's image sources (that is the
@@ -259,10 +343,10 @@ class TpBarPreviewStrip extends StatelessWidget {
               .toDouble(),
           height: (span.imageHeight > 0 ? span.imageHeight : m.iconSize)
               .toDouble(),
-          child: const DecoratedBox(
+          child: DecoratedBox(
             decoration: BoxDecoration(
-              color: TpBarColors.icon,
-              borderRadius: BorderRadius.all(Radius.circular(2)),
+              color: palette?.defaultLabel ?? TpBarColors.icon,
+              borderRadius: const BorderRadius.all(Radius.circular(2)),
             ),
           ),
         ),
@@ -283,7 +367,7 @@ class TpBarPreviewStrip extends StatelessWidget {
         fontSize: size,
         height: heightMultiplier ?? TpBarTypography.lineHeightMultiplier,
         fontWeight: FontWeight.w400,
-        color: span.color ?? TpBarColors.value,
+        color: span.color ?? palette?.defaultText ?? TpBarColors.value,
         // Tabular, always. This is the rule that stops a value changing width
         // from shifting every segment to its right.
         fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],

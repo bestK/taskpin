@@ -1,21 +1,12 @@
-// Semantic roles: completeness, wiring and contrast in both themes.
+// Semantic roles: completeness, wiring and WCAG AA contrast in both themes.
 
-import 'dart:ui' show Color;
+import 'dart:ui' show Brightness, Color;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:taskpin_design/taskpin_design.dart';
 
 /// Alpha-composites [fg] over [bg], giving the colour the eye sees.
 Color _over(Color fg, Color bg) => Color.alphaBlend(fg, bg);
-
-/// WCAG contrast ratio between two colours.
-double _contrast(Color a, Color b) {
-  final double la = a.computeLuminance();
-  final double lb = b.computeLuminance();
-  final double hi = la > lb ? la : lb;
-  final double lo = la > lb ? lb : la;
-  return (hi + 0.05) / (lo + 0.05);
-}
 
 void main() {
   for (final MapEntry<String, TpSemanticColors> theme
@@ -33,13 +24,14 @@ void main() {
         expect(c.bg.flyout, isNotNull);
         expect(c.stroke.card, isNotNull);
         expect(c.stroke.divider, isNotNull);
+        expect(c.stroke.strong, isNotNull);
         expect(c.control.fill, isNotNull);
         expect(c.control.fillHover, isNotNull);
         expect(c.control.fillPressed, isNotNull);
         expect(c.control.fillInputActive, isNotNull);
-        expect(c.control.stroke, isNotNull);
-        expect(c.control.strokeBottom, isNotNull);
-        expect(c.control.strokeStrong, isNotNull);
+        expect(c.control.stroke.a, greaterThan(0));
+        expect(c.control.strokeBottom.a, greaterThan(0));
+        expect(c.control.strokeStrong.a, greaterThan(0));
         expect(c.subtle.hover, isNotNull);
         expect(c.subtle.pressed, isNotNull);
         expect(c.text.primary, isNotNull);
@@ -56,6 +48,8 @@ void main() {
         expect(c.status.neutral, isNotNull);
         expect(c.smoke, isNotNull);
         expect(c.focusInner, isNotNull);
+        expect(c.navActive.a, greaterThan(0));
+        expect(c.navActiveText, isNotNull);
       });
 
       test('focus outer is text.primary', () {
@@ -86,37 +80,42 @@ void main() {
       });
 
       test('text emphasis descends', () {
-        final Color bg = _over(c.bg.window, c.bg.window);
-        final double p = _contrast(_over(c.text.primary, bg), bg);
-        final double s = _contrast(_over(c.text.secondary, bg), bg);
-        final double t = _contrast(_over(c.text.tertiary, bg), bg);
+        final Color bg = c.bg.window;
+        final double p = tpContrastRatio(c.text.primary, bg);
+        final double s = tpContrastRatio(c.text.secondary, bg);
+        final double t = tpContrastRatio(c.text.tertiary, bg);
         expect(p, greaterThan(s));
         expect(s, greaterThan(t));
       });
 
-      test('primary text clears WCAG AA on the window', () {
-        final Color bg = c.bg.window;
-        expect(_contrast(_over(c.text.primary, bg), bg), greaterThanOrEqualTo(4.5));
-      });
-
-      test('secondary text clears 4.5:1 on the window', () {
-        final Color bg = c.bg.window;
-        expect(_contrast(_over(c.text.secondary, bg), bg),
+      test('primary text clears WCAG AA on window and card', () {
+        expect(tpContrastRatio(c.text.primary, c.bg.window),
+            greaterThanOrEqualTo(4.5));
+        expect(tpContrastRatio(c.text.primary, c.bg.card),
             greaterThanOrEqualTo(4.5));
       });
 
-      test('onFill text is legible on the accent fill', () {
+      test('secondary text clears WCAG AA on window and card', () {
+        expect(tpContrastRatio(c.text.secondary, c.bg.window),
+            greaterThanOrEqualTo(4.5));
+        expect(tpContrastRatio(c.text.secondary, c.bg.card),
+            greaterThanOrEqualTo(4.5));
+      });
+
+      test('onFill text clears WCAG AA on accent fill', () {
         final Color fill = _over(c.accent.fill, c.bg.window);
-        // The spec fixes white text on both accent fills. Dark #4C8DFF is
-        // 3.2:1, below AA for small text but required by the palette, so the
-        // bar is the 3:1 control threshold here.
-        expect(_contrast(c.accent.onFill, fill), greaterThanOrEqualTo(3.0));
+        expect(tpContrastRatio(c.accent.onFill, fill),
+            greaterThanOrEqualTo(4.5));
+      });
+
+      test('accent text clears WCAG AA on window and card', () {
+        expect(tpContrastRatio(c.accent.text, c.bg.window),
+            greaterThanOrEqualTo(4.5));
+        expect(tpContrastRatio(c.accent.text, c.bg.card),
+            greaterThanOrEqualTo(4.5));
       });
 
       test('focus inner ring matches the window so the outer ring floats', () {
-        // The ring is two lines: an inner one in the window colour (a gap)
-        // and an outer one in the text colour. On a black ground the inner
-        // line is black; what has to contrast is the outer one.
         final Color bg = c.bg.window;
         expect(_over(c.focusInner, bg), bg);
         expect(c.focusOuter, c.text.primary);
@@ -129,13 +128,26 @@ void main() {
     expect(TpSemantic.dark.accent.fill, isNot(TpSemantic.light.accent.fill));
   });
 
-  test('the primary action is the text colour with ink on it', () {
-    // The one button a page is for is a pill in the ink colour: white on the
-    // black stage, black ink on the light one. The accent is a link blue.
-    expect(TpSemantic.dark.accent.fill, TpSemantic.dark.text.primary);
-    expect(TpSemantic.dark.accent.onFill, TpPrimitives.black);
-    expect(TpSemantic.light.accent.fill, TpSemantic.light.text.primary);
-    expect(TpSemantic.light.accent.onFill, TpPrimitives.white);
+  test('accent petrol is distinct from primary ink in both themes', () {
+    expect(TpSemantic.dark.accent.fill, isNot(TpSemantic.dark.text.primary));
+    expect(TpSemantic.light.accent.fill, isNot(TpSemantic.light.text.primary));
+  });
+
+  test('simulated taskbar surfaces provide high-contrast default text', () {
+    for (final Brightness b in Brightness.values) {
+      final TpTaskbarSurfaceColors s = TpTaskbarSurfaceColors.of(b);
+      expect(s.brightness, b);
+      expect(
+        tpContrastRatio(s.defaultText, s.surface),
+        greaterThanOrEqualTo(10.0),
+        reason: b.name,
+      );
+      expect(
+        tpContrastRatio(s.trayMuted, s.surface),
+        greaterThanOrEqualTo(4.5),
+        reason: b.name,
+      );
+    }
   });
 
   test('of() resolves by brightness', () {

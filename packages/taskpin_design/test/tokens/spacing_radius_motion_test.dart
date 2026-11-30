@@ -1,4 +1,4 @@
-// Spacing, radius, control sizes, motion and elevation: docs/VISUAL_SPEC.md §3.
+// Spacing, radius, control sizes, motion and elevation.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,17 +6,17 @@ import 'package:taskpin_design/taskpin_design.dart';
 
 void main() {
   group('spacing', () {
-    test('named values follow spec §3.1', () {
+    test('named values match compact desktop instrument grid', () {
       expect(TpSpacing.buttonGap, 8);
       expect(TpSpacing.headerGap, 8);
       expect(TpSpacing.blockGap, 12);
       expect(TpSpacing.surfacePadding, 16);
       expect(TpSpacing.settingsCardGap, 4);
-      expect(TpSpacing.sectionTop, 30);
-      expect(TpSpacing.sectionBottom, 6);
-      expect(TpSpacing.pageMarginNarrow, 24);
-      expect(TpSpacing.pageMarginWide, 36);
-      expect(TpSpacing.pageMaxWidth, 1000);
+      expect(TpSpacing.sectionTop, 20);
+      expect(TpSpacing.sectionBottom, 8);
+      expect(TpSpacing.pageMarginNarrow, 20);
+      expect(TpSpacing.pageMarginWide, 24);
+      expect(TpSpacing.pageMaxWidth, 1080);
     });
 
     test('scale is ascending and unique', () {
@@ -26,7 +26,7 @@ void main() {
       }
     });
 
-    test('scale is a 4 px grid with 2 and 6 as exceptions', () {
+    test('scale is a 4 px grid with 2, 6, 30 as exceptions', () {
       for (final double v in TpSpacing.steps) {
         if (v == 2 || v == 6 || v == 30 || v == 36) {
           continue;
@@ -37,40 +37,42 @@ void main() {
   });
 
   group('control sizes', () {
-    test('match spec §3.2', () {
+    test('match compact desktop workbench dimensions', () {
       expect(TpControlSize.control, 32);
-      expect(TpControlSize.listRow, 40);
+      expect(TpControlSize.controlCompact, 28);
+      expect(TpControlSize.listRow, 48);
       expect(TpControlSize.listRowTwoLine, 60);
-      expect(TpControlSize.settingsCardMin, 68);
-      expect(TpControlSize.navItem, 40);
-      expect(TpControlSize.navWidth, 240);
-      expect(TpControlSize.navCompactWidth, 48);
+      expect(TpControlSize.settingsCardMin, 48);
+      expect(TpControlSize.navItem, 36);
+      expect(TpControlSize.navWidth, 164);
+      expect(TpControlSize.navCompactWidth, 52);
+      expect(TpControlSize.navCollapseBreakpoint, 1040);
       expect(TpControlSize.titleBar, 32);
-      expect(TpControlSize.switchWidth, 46);
-      expect(TpControlSize.switchHeight, 26);
-      expect(TpControlSize.switchKnob, 20);
-      expect(TpControlSize.topNav, 52);
+      expect(TpControlSize.switchWidth, 36);
+      expect(TpControlSize.switchHeight, 20);
+      expect(TpControlSize.switchKnob, 14);
+      expect(TpControlSize.iconButton, 32);
+      expect(TpControlSize.iconButtonCompact, 28);
     });
   });
 
   group('radius', () {
-    test('values follow spec §3.3', () {
-      expect(TpRadius.controlValue, 8);
-      expect(TpRadius.cardValue, 16);
-      expect(TpRadius.overlayValue, 16);
+    test('values follow machined instrument hierarchy', () {
+      expect(TpRadius.controlValue, 6);
+      expect(TpRadius.cardValue, 8);
+      expect(TpRadius.overlayValue, 10);
       expect(TpRadius.windowValue, 8);
-      expect(TpRadius.slabValue, 16);
-      expect(TpRadius.segmentValue, 11);
+      expect(TpRadius.slabValue, 8);
+      expect(TpRadius.segmentValue, 4);
       expect(TpRadius.pill, 999);
     });
 
     test('BorderRadius forms use the same values', () {
-      expect(TpRadius.control,
-          const BorderRadius.all(Radius.circular(8)));
-      expect(TpRadius.card, const BorderRadius.all(Radius.circular(16)));
-      expect(TpRadius.overlay, const BorderRadius.all(Radius.circular(16)));
-      expect(TpRadius.slab, const BorderRadius.all(Radius.circular(16)));
-      expect(TpRadius.segment, const BorderRadius.all(Radius.circular(11)));
+      expect(TpRadius.control, const BorderRadius.all(Radius.circular(6)));
+      expect(TpRadius.card, const BorderRadius.all(Radius.circular(8)));
+      expect(TpRadius.overlay, const BorderRadius.all(Radius.circular(10)));
+      expect(TpRadius.slab, const BorderRadius.all(Radius.circular(8)));
+      expect(TpRadius.segment, const BorderRadius.all(Radius.circular(4)));
       expect(TpRadius.none, BorderRadius.zero);
     });
 
@@ -81,16 +83,20 @@ void main() {
   });
 
   group('motion', () {
-    test('durations are 83 / 167 / 250 ms', () {
+    test('durations are 83 / 167 / 220 ms with zero ceremony', () {
       expect(TpMotion.fast, const Duration(milliseconds: 83));
       expect(TpMotion.base, const Duration(milliseconds: 167));
-      expect(TpMotion.slow, const Duration(milliseconds: 250));
+      expect(TpMotion.slow, const Duration(milliseconds: 220));
+      expect(TpMotion.entrance, Duration.zero);
+      expect(TpMotion.drift, Duration.zero);
     });
 
-    test('colour changes are linear, expand and page use the decelerate curve', () {
+    test('colour changes are linear, expand and toggle use standard decelerate',
+        () {
       expect(TpMotion.linear, Curves.linear);
       expect(TpMotion.standard, const Cubic(0, 0, 0, 1));
       expect(TpMotion.decelerate, const Cubic(0, 0, 0, 1));
+      expect(TpMotion.spring, TpMotion.standard);
     });
   });
 

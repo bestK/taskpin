@@ -3,7 +3,7 @@
 // Names a role, not a colour. Widget code reads these through `TaskPinTheme`.
 // Every value comes from `primitives.dart`; this file has no literals.
 
-import 'dart:ui' show Color;
+import 'dart:ui' show Brightness, Color;
 
 import 'primitives.dart';
 
@@ -19,7 +19,7 @@ enum TpStateKind {
 /// Alpha of the tinted fill used by [TpStatusColors.subtleOf] and InfoBar.
 const double kSubtleAlpha = 0.12;
 
-/// Window and card surfaces.
+/// Window and panel surfaces.
 class TpBgColors {
   const TpBgColors({
     required this.window,
@@ -28,20 +28,20 @@ class TpBgColors {
     required this.flyout,
   });
 
-  /// Window ground. Mica replaces it on Windows 11 when available.
+  /// Window and navigation rail ground.
   final Color window;
 
-  /// Settings cards and list groups.
+  /// Primary panels, workspace panes, and list groups.
   final Color card;
 
-  /// Secondary area inside a card: code wells, log areas, dialog footer.
+  /// Recessed instrument wells: code blocks, log areas, segmented tracks.
   final Color cardSecondary;
 
   /// Menus, dropdowns, tooltips and dialogs.
   final Color flyout;
 }
 
-/// Card and divider lines.
+/// Panel and divider hairlines.
 class TpStrokeColors {
   const TpStrokeColors({
     required this.card,
@@ -49,13 +49,13 @@ class TpStrokeColors {
     required this.strong,
   });
 
-  /// 1px card outline.
+  /// 1px panel/bezel outline.
   final Color card;
 
-  /// 1px line between rows inside a group.
+  /// 1px hairline between rows or split panes.
   final Color divider;
 
-  /// Hovered card outline.
+  /// Hovered or active bezel outline.
   final Color strong;
 }
 
@@ -79,13 +79,13 @@ class TpControlColors {
   /// Input background while focused.
   final Color fillInputActive;
 
-  /// 1px outline.
+  /// Visible 1px outline.
   final Color stroke;
 
-  /// Bottom edge of a button.
+  /// Subtle bottom edge on standard buttons.
   final Color strokeBottom;
 
-  /// Input bottom edge; switch off outline; checkbox outline.
+  /// Input resting bottom edge; switch off outline; checkbox outline.
   final Color strokeStrong;
 }
 
@@ -109,14 +109,13 @@ class TpTextColors {
   final Color primary;
   final Color secondary;
 
-  /// Placeholders and secondary metadata only.
+  /// Placeholders, units, and secondary metadata only.
   final Color tertiary;
 
   final Color disabled;
 }
 
-/// Accent colours. The primary action is a pill in the text colour (white on
-/// the black stage, ink on the light one); [text] is the link blue.
+/// Accent colours ("Instrument Petrol"): orthogonal to status green/amber/red.
 class TpAccentColors {
   const TpAccentColors({
     required this.fill,
@@ -125,16 +124,16 @@ class TpAccentColors {
     required this.text,
   });
 
-  /// Primary button, switch on, selection indicator.
+  /// Primary button, switch on, active rail indicator.
   final Color fill;
 
   /// [fill] on hover.
   final Color fillHover;
 
-  /// Text and icons on [fill].
+  /// Text and icons on [fill] (WCAG AA+ >= 6:1 in both themes).
   final Color onFill;
 
-  /// Text-button label and links.
+  /// Text-button label, links, and active rail icons.
   final Color text;
 }
 
@@ -179,6 +178,79 @@ class TpStatusColors {
       colorOf(kind).withValues(alpha: alpha);
 }
 
+/// Manager-side simulated Windows taskbar backdrop palette.
+///
+/// Deliberately separate from [TaskPinTheme.brightness] because the OS taskbar
+/// can be light or dark independently of the manager window, and separate from
+/// frozen `TpBarColors` in `bar_tokens.dart` so native C++ parity stays intact.
+class TpTaskbarSurfaceColors {
+  const TpTaskbarSurfaceColors({
+    required this.brightness,
+    required this.surface,
+    required this.segment,
+    required this.segmentBorder,
+    required this.divider,
+    required this.trayMuted,
+    required this.trayLabel,
+    required this.defaultText,
+    required this.defaultLabel,
+  });
+
+  final Brightness brightness;
+
+  /// Simulated taskbar fill.
+  final Color surface;
+
+  /// Individual pinned strip segment fill (hover/selected plate).
+  final Color segment;
+
+  /// 1px outline around a segment plate.
+  final Color segmentBorder;
+
+  /// 1px separator between spans or segments.
+  final Color divider;
+
+  /// System tray clock/icons primary tone.
+  final Color trayMuted;
+
+  /// System tray date/secondary tone.
+  final Color trayLabel;
+
+  /// Default span text when the script does not specify a colour.
+  final Color defaultText;
+
+  /// Default muted/icon tone on the taskbar.
+  final Color defaultLabel;
+
+  static const TpTaskbarSurfaceColors dark = TpTaskbarSurfaceColors(
+    brightness: Brightness.dark,
+    surface: TpPrimitives.taskbarDarkSurface,
+    segment: TpPrimitives.taskbarDarkSegment,
+    segmentBorder: TpPrimitives.taskbarDarkSegmentBorder,
+    divider: TpPrimitives.taskbarDarkDivider,
+    trayMuted: TpPrimitives.taskbarDarkTrayMuted,
+    trayLabel: TpPrimitives.taskbarDarkTrayLabel,
+    defaultText: TpPrimitives.taskbarDarkDefaultText,
+    defaultLabel: TpPrimitives.taskbarDarkDefaultLabel,
+  );
+
+  static const TpTaskbarSurfaceColors light = TpTaskbarSurfaceColors(
+    brightness: Brightness.light,
+    surface: TpPrimitives.taskbarLightSurface,
+    segment: TpPrimitives.taskbarLightSegment,
+    segmentBorder: TpPrimitives.taskbarLightSegmentBorder,
+    divider: TpPrimitives.taskbarLightDivider,
+    trayMuted: TpPrimitives.taskbarLightTrayMuted,
+    trayLabel: TpPrimitives.taskbarLightTrayLabel,
+    defaultText: TpPrimitives.taskbarLightDefaultText,
+    defaultLabel: TpPrimitives.taskbarLightDefaultLabel,
+  );
+
+  /// Resolve by desired taskbar backdrop brightness.
+  static TpTaskbarSurfaceColors of(Brightness brightness) =>
+      brightness == Brightness.dark ? dark : light;
+}
+
 /// The complete semantic layer for one theme.
 class TpSemanticColors {
   const TpSemanticColors({
@@ -218,31 +290,15 @@ class TpSemanticColors {
   /// Selected navigation item fill (`nav/active`).
   final Color navActive;
 
-  /// Label and icon on [navActive].
-  ///
-  /// Separate from [navActive] because the two themes pick different
-  /// treatments: dark fills the item with the taskbar colour and uses white,
-  /// light tints it and uses a darker accent, so the selected item does not
-  /// become a black block on a light page.
+  /// Label on [navActive].
   final Color navActiveText;
 
-  /// Taskbar mock inside the manager window (`bg/taskbar`). Same in both
-  /// themes.
+  /// Default dark taskbar mock inside the manager window.
   final Color taskbar;
-
-  /// Label text on the taskbar mock.
   final Color taskbarLabel;
-
-  /// Secondary text on the taskbar mock, e.g. the tray clock.
   final Color taskbarMuted;
-
-  /// Drag placeholder square and segment divider on the taskbar mock.
   final Color taskbarPlaceholder;
-
-  /// One pinned plugin inside the taskbar mock.
   final Color taskbarChip;
-
-  /// 1 px outline on [taskbarChip].
   final Color taskbarChipBorder;
 
   /// Keyboard focus ring outer line. Equal to `text.primary`.
@@ -299,8 +355,8 @@ class TpSemantic {
     ),
     smoke: TpPrimitives.smoke,
     focusInner: TpPrimitives.darkFocusInner,
-    navActive: TpPrimitives.darkBgCard,
-    navActiveText: TpPrimitives.darkTextPrimary,
+    navActive: TpPrimitives.darkNavActive,
+    navActiveText: TpPrimitives.darkNavActiveText,
     taskbar: TpPrimitives.taskbar,
     taskbarLabel: TpPrimitives.taskbarLabel,
     taskbarMuted: TpPrimitives.taskbarMuted,

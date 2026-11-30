@@ -23,9 +23,9 @@ void main() {
           TaskPinTheme.light().focusOuter, TaskPinTheme.light().text.primary);
     });
 
-    test('focus inner differs per theme', () {
-      expect(TaskPinTheme.dark().focusInner, const Color(0xFF000000));
-      expect(TaskPinTheme.light().focusInner, const Color(0xFFF5F5F7));
+    test('focus inner differs per theme and matches window ground', () {
+      expect(TaskPinTheme.dark().focusInner, TpPrimitives.darkBgWindow);
+      expect(TaskPinTheme.light().focusInner, TpPrimitives.lightBgWindow);
     });
 
     test('bar palette and platform are carried through', () {
@@ -144,9 +144,13 @@ void main() {
       expect(t.textColor(TpTextRole.onAccent), t.accent.onFill);
     });
 
-    test('taskbarPreview follows the brightness', () {
-      expect(TaskPinTheme.dark().taskbarPreview, const Color(0xFF111113));
-      expect(TaskPinTheme.light().taskbarPreview, const Color(0xFFF5F5F7));
+    test('taskbarPreview and independent taskbar surfaces resolve cleanly', () {
+      final TaskPinTheme dark = TaskPinTheme.dark();
+      final TaskPinTheme light = TaskPinTheme.light();
+      expect(dark.taskbarPreview, TpPrimitives.taskbarDarkSurface);
+      expect(light.taskbarPreview, TpPrimitives.taskbarLightSurface);
+      expect(dark.taskbarSurface(Brightness.light), TpTaskbarSurfaceColors.light);
+      expect(light.taskbarSurface(Brightness.dark), TpTaskbarSurfaceColors.dark);
     });
 
     test('metricStyle is mono with tabular figures', () {

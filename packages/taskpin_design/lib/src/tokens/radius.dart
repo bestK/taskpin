@@ -1,8 +1,10 @@
-// Corner radii (docs/VISUAL_SPEC.md §3.3).
+// Corner radii — machined instrument hierarchy.
 //
-// control 8: inputs, tooltips, list row hover. Buttons are pills.
-// card 16: grouped surfaces, menus, dialogs.
-// pill 999: buttons, switches, badges.
+// segment 4: taskbar hover plates, inner segmented tabs.
+// control 6: buttons, inputs, selects, tooltips, nav items.
+// card 8: panels, list groups, taskbar stage bezel.
+// overlay 10: menus, popovers, dialogs.
+// pill 999: switches and status dots only.
 // Windows taskbar segments are square; those values live in `bar_tokens.dart`.
 
 import 'dart:ui' show Radius;
@@ -13,36 +15,36 @@ import 'package:flutter/painting.dart';
 class TpRadius {
   const TpRadius._();
 
-  static const double controlValue = 8;
-  static const double cardValue = 16;
-  static const double overlayValue = 16;
+  static const double controlValue = 6;
+  static const double cardValue = 8;
+  static const double overlayValue = 10;
   static const double windowValue = 8;
 
-  /// The raised slab the stage strip sits on, and the segments inside it.
-  static const double slabValue = 16;
-  static const double segmentValue = 11;
+  /// The taskbar stage bezel and the individual segment plates inside it.
+  static const double slabValue = 8;
+  static const double segmentValue = 4;
 
-  /// Fully rounded. Clamped by the renderer to half the shorter side.
+  /// Fully rounded. Used for switches and status pills/dots.
   static const double pill = 999;
 
-  /// Buttons, inputs, selects, tooltips, row hover.
+  /// Buttons, inputs, selects, tooltips, nav items.
   static const BorderRadius control =
       BorderRadius.all(Radius.circular(controlValue));
 
-  /// Cards, list groups, menus, dialogs.
+  /// Panels, cards, list groups.
   static const BorderRadius card = BorderRadius.all(Radius.circular(cardValue));
 
-  /// Menus, flyouts, dialogs. Same value as [card].
+  /// Menus, flyouts, dialogs.
   static const BorderRadius overlay =
       BorderRadius.all(Radius.circular(overlayValue));
 
-  /// Switches and badges.
+  /// Switches and pills.
   static const BorderRadius chip = BorderRadius.all(Radius.circular(pill));
 
-  /// Stage slab.
+  /// Taskbar stage bezel.
   static const BorderRadius slab = BorderRadius.all(Radius.circular(slabValue));
 
-  /// One segment on the stage slab.
+  /// One segment plate inside the taskbar stage or segmented control.
   static const BorderRadius segment =
       BorderRadius.all(Radius.circular(segmentValue));
 
