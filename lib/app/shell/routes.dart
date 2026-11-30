@@ -1,24 +1,24 @@
 // The manager window's routing table.
 //
-// One `ShellRoute` wraps every page in `AppShell`. Destinations: `/signals`
-// (project list), `/signals/:id` (project detail), `/market`, `/settings`,
-// `/diagnostics`, and a debug-only `/gallery`.
-//
-// The detail page is its own page, not a pane beside the list. The id is an
-// index into `TaskPinConfig.items`: the config has no per-item id field.
+// One `ShellRoute` wraps every page in `AppShell`. Primary destinations:
+//   - `/signals` and `/signals/:id` (Master-Detail Signals Workbench)
+//   - `/market` (Plugin Market)
+//   - `/settings` (Settings)
+//   - `/diagnostics` (redirects to `/signals` and opens the Live Diagnostics
+//     Drawer — no dead PlaceholderPage)
+//   - `/gallery` (debug-only design system showcase)
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:taskpin_design/taskpin_design.dart';
 
 import '../../core/app/app_providers.dart';
 import '../../features/market/market_page.dart';
 import '../../features/settings/settings_page.dart';
-import '../../features/signals/signals_editor_page.dart';
 import '../../features/signals/signals_list_page.dart';
 import '../l10n.dart';
-import '../pages/placeholder_page.dart';
 import 'app_shell.dart';
 
 /// Route paths, in one place.
@@ -35,14 +35,19 @@ class AppRoutes {
   /// `/signals/3`.
   static String signal(int index) => '$signals/$index';
 
+  /// Alias for [signal] (`/signals/3`).
+  static String signalDetail(int index) => '$signals/$index';
+
   /// The first path segment of [location], for highlighting the rail.
-  /// `/signals/3` selects the project destination.
+  /// `/signals/3` and `/diagnostics` select the project destination.
   static String sectionOf(String location) {
     final String trimmed =
         location.startsWith('/') ? location.substring(1) : location;
     final int slash = trimmed.indexOf('/');
     final String head = slash < 0 ? trimmed : trimmed.substring(0, slash);
-    return '/$head';
+    final String section = '/$head';
+    if (section == diagnostics) return signals;
+    return section;
   }
 }
 
@@ -72,12 +77,9 @@ GoRouter buildRouter() {
                 // Relative to the parent: `/signals/:id`.
                 path: ':id',
                 builder: (BuildContext context, GoRouterState state) {
-                  final int index =
-                      int.tryParse(state.pathParameters['id'] ?? '') ?? -1;
-                  return SignalsEditorPage(
-                    key: ValueKey<int>(index),
-                    index: index,
-                  );
+                  final int? index =
+                      int.tryParse(state.pathParameters['id'] ?? '');
+                  return SignalsListPage(selectedIndex: index);
                 },
               ),
             ],
@@ -95,11 +97,7 @@ GoRouter buildRouter() {
           GoRoute(
             path: AppRoutes.diagnostics,
             builder: (BuildContext context, GoRouterState state) =>
-                PlaceholderPage(
-              title: context.l10n.navLogs,
-              message: context.l10n.logsEmpty,
-              icon: TpIcons.diagnostics,
-            ),
+                const _DiagnosticsRouteBridge(),
           ),
           // Debug-only: the design system gallery.
           if (kDebugMode)
@@ -121,6 +119,32 @@ GoRouter buildRouter() {
       ),
     ),
   );
+}
+
+/// Opens the Live Diagnostics Drawer and lands on the Signals Workbench
+/// whenever `/diagnostics` is navigated to directly.
+class _DiagnosticsRouteBridge extends ConsumerStatefulWidget {
+  const _DiagnosticsRouteBridge();
+
+  @override
+  ConsumerState<_DiagnosticsRouteBridge> createState() =>
+      _DiagnosticsRouteBridgeState();
+}
+
+class _DiagnosticsRouteBridgeState
+    extends ConsumerState<_DiagnosticsRouteBridge> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(diagnosticsDrawerOpenProvider.notifier).state = true;
+      context.go(AppRoutes.signals);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SignalsListPage();
 }
 
 /// Wraps the gallery in the theme's window background.

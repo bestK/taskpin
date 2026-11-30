@@ -28,7 +28,7 @@ const String _repo = 'bestK/taskpin-plugins';
 const String _manifest = '''
 {
   "scripts": [
-    {"name": "Docker", "file": "docker_status.lua", "description": "Container status"},
+    {"name": "Docker", "file": "docker_status.lua", "description": "Container status", "author": "bestK", "version": "1.2"},
     {"name": "Crypto", "file": "crypto_price.lua", "description": "Coin prices"}
   ]
 }
@@ -36,6 +36,7 @@ const String _manifest = '''
 
 const String _script = '''
 -- @refresh 5000
+-- @param api_key API Key
 return "ok"
 ''';
 
@@ -78,6 +79,7 @@ Future<GoRouter> _pump(
   required FakeFetcher fetcher,
   TaskPinConfig? config,
   bool inChina = false,
+  Size size = const Size(1400, 900),
 }) async {
   _tmp = Directory.systemTemp.createTempSync('taskpin_market_test');
   addTearDown(() {
@@ -88,7 +90,7 @@ Future<GoRouter> _pump(
     }
   });
 
-  tester.view.physicalSize = const Size(1400, 900);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -132,23 +134,25 @@ Future<GoRouter> _pump(
 Finder _button(String label) => find.widgetWithText(TpButton, label);
 
 void main() {
-  testWidgets('lists the scripts of the source', (WidgetTester tester) async {
+  testWidgets('lists the scripts as sleek developer cards without avatar or fake bar',
+      (WidgetTester tester) async {
     await _pump(tester, fetcher: _fakeSource());
 
     expect(find.text('插件市场'), findsWidgets);
     expect(find.byType(TpListGroup), findsNothing);
+    expect(find.byType(TpAvatar), findsNothing);
+    expect(find.text('任务栏'), findsNothing);
     expect(find.text('Docker'), findsOneWidget);
     expect(find.text('Container status'), findsOneWidget);
+    expect(find.text('bestK v1.2'), findsOneWidget);
+    expect(find.text('docker_status.lua'), findsOneWidget);
     expect(find.text('Crypto'), findsOneWidget);
     expect(_button('安装'), findsNWidgets(2));
+    expect(find.byTooltip('查看代码'), findsNWidgets(2));
     expect(find.text('已安装'), findsNothing);
     expect(_button('管理来源'), findsOneWidget);
-    // Subtitle counts and the source name appear once per card footer.
     expect(find.text('2 个插件，已安装 0 个，来源：$_repo'), findsOneWidget);
     expect(find.text(_repo), findsNWidgets(2));
-    // One letter avatar per card.
-    expect(find.byType(TpAvatar), findsNWidgets(2));
-    // Not behind the proxy: no proxy line.
     expect(find.text('已通过 gh-proxy 加速'), findsNothing);
   });
 
@@ -180,17 +184,16 @@ void main() {
     expect(find.textContaining('来源：$_repo、other/plugins'), findsOneWidget);
   });
 
-  testWidgets('grid is three columns wide and one column narrow', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('grid is multi-column wide and one column narrow without overflow',
+      (WidgetTester tester) async {
     await _pump(tester, fetcher: _fakeSource());
     final double dockerLeft = tester.getTopLeft(find.text('Docker')).dx;
     final double cryptoLeft = tester.getTopLeft(find.text('Crypto')).dx;
     expect(cryptoLeft, greaterThan(dockerLeft));
 
-    // 560 window minus the 48 icon rail leaves one column.
     tester.view.physicalSize = const Size(560, 900);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     expect(
       tester.getTopLeft(find.text('Crypto')).dx,
       tester.getTopLeft(find.text('Docker')).dx,
@@ -220,7 +223,6 @@ void main() {
         tester.getSize(find.byType(TpSurface).last);
     expect(withDescription.height, withoutDescription.height);
     expect(withDescription.height, kMarketCardHeight);
-    // The missing description falls back to the localized placeholder.
     expect(find.text('暂无描述'), findsOneWidget);
   });
 
@@ -242,8 +244,6 @@ void main() {
       ),
     );
 
-    // The project list reports this item as 找不到脚本文件; the market must not
-    // call the plugin 已安装 on the strength of the name alone.
     expect(find.text('已安装'), findsNothing);
     expect(_button('安装'), findsNWidgets(2));
     expect(find.text('2 个插件，已安装 0 个，来源：$_repo'), findsOneWidget);
@@ -268,7 +268,7 @@ void main() {
     expect(find.text('Crypto'), findsOneWidget);
   });
 
-  testWidgets('search filters by name and description', (
+  testWidgets('search filters by name and description and clears via button', (
     WidgetTester tester,
   ) async {
     await _pump(tester, fetcher: _fakeSource());
@@ -278,7 +278,6 @@ void main() {
     expect(find.text('Docker'), findsOneWidget);
     expect(find.text('Crypto'), findsNothing);
 
-    // Description match.
     await tester.enterText(find.byType(TextField), 'coin');
     await tester.pump();
     expect(find.text('Docker'), findsNothing);
@@ -288,19 +287,24 @@ void main() {
     await tester.pump();
     expect(find.text('Docker'), findsNothing);
     expect(find.text('没有匹配的插件'), findsOneWidget);
+
+    await tester.tap(find.byIcon(TpIcons.close));
+    await tester.pump();
+    expect(find.text('Docker'), findsOneWidget);
+    expect(find.text('Crypto'), findsOneWidget);
   });
 
-  testWidgets('install flips the row to installed and adds the item', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('install shows toast with Pin now, flips card to Pin/Configure/Update',
+      (WidgetTester tester) async {
     final FakeFetcher fetcher = _fakeSource();
-    final GoRouter router = await _pump(tester, fetcher: fetcher);
+    final TaskPinConfig config = TaskPinConfig(sources: <String>[_repo]);
+    final GoRouter router =
+        await _pump(tester, fetcher: fetcher, config: config);
 
     await tester.tap(_button('安装').first);
     await tester.pump();
 
-    // Real file IO runs outside the fake clock.
-    for (int i = 0; i < 20 && find.text('已安装').evaluate().isEmpty; i++) {
+    for (int i = 0; i < 20 && find.text('已安装 Docker').evaluate().isEmpty; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
@@ -308,8 +312,12 @@ void main() {
     }
 
     expect(find.text('已安装'), findsOneWidget);
+    expect(find.text('已安装 Docker'), findsOneWidget);
+    expect(_button('立即固定'), findsOneWidget);
     expect(_button('安装'), findsOneWidget);
-    expect(_button('打开'), findsOneWidget);
+    expect(_button('配置'), findsOneWidget);
+    expect(find.byType(TpSwitch), findsOneWidget);
+    expect(find.byTooltip('更新'), findsOneWidget);
     expect(fetcher.countMatching('docker_status.lua'), 1);
     expect(
       File('${_tmp.path}${Platform.pathSeparator}scripts'
@@ -318,10 +326,84 @@ void main() {
       isTrue,
     );
 
-    // The item is in the config; Open goes to its detail page.
-    await tester.tap(_button('打开'));
+    // Inline pin switch toggles pinned state directly on the card.
+    expect(config.items.single.pinned, isFalse);
+    await tester.tap(find.byType(TpSwitch));
+    await tester.pump();
+    expect(config.items.single.pinned, isTrue);
+
+    // Update re-fetches script while preserving saved @param values.
+    config.items.single.params.first.value = 'secret-token';
+    await tester.tap(find.byTooltip('更新'));
+    await tester.pump();
+    for (int i = 0; i < 20 && find.text('已更新').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+    expect(find.text('已更新'), findsOneWidget);
+    expect(config.items.single.params.first.value, 'secret-token');
+
+    // Configure goes to the item's signal detail route.
+    await tester.tap(_button('配置'));
     await tester.pumpAndSettle();
     expect(router.routeInformationProvider.value.uri.path, '/signals/0');
+
+    // Let toast auto-dismiss timers complete cleanly.
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('code preview modal displays fetched Lua source', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, fetcher: _fakeSource());
+
+    await tester.tap(find.byTooltip('查看代码').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('脚本源码'), findsOneWidget);
+    expect(find.textContaining('-- @refresh 5000'), findsOneWidget);
+
+    await tester.tap(_button('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('脚本源码'), findsNothing);
+  });
+
+  testWidgets('pin switch enforces maxBars cap with caution toast', (
+    WidgetTester tester,
+  ) async {
+    final List<PinItem> items = <PinItem>[
+      for (int i = 0; i < ConfigLimits.maxBars; i++)
+        PinItem(
+          type: PinItemType.url,
+          name: 'Pinned $i',
+          url: 'https://example.com/$i',
+          pinned: true,
+        ),
+    ];
+    final TaskPinConfig config =
+        TaskPinConfig(sources: <String>[_repo], items: items);
+    await _pump(tester, fetcher: _fakeSource(), config: config);
+
+    // Install Docker (item #16, unpinned).
+    await tester.tap(_button('安装').first);
+    await tester.pump();
+    for (int i = 0; i < 20 && find.byType(TpSwitch).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+
+    // Attempt to pin it while 16 items are already pinned.
+    await tester.tap(find.byType(TpSwitch));
+    await tester.pump();
+
+    expect(config.items.last.pinned, isFalse);
+    expect(find.textContaining('16'), findsWidgets);
+
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('a failed fetch shows an InfoBar and Retry reloads', (
@@ -383,7 +465,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('格式应为 user/repo。'), findsOneWidget);
 
-    // Remove the first source (the icon button's tooltip is 删除).
     await tester.tap(find.byTooltip('删除').first);
     await tester.pumpAndSettle();
     expect(find.text(_repo), findsNothing);

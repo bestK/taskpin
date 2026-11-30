@@ -3,6 +3,7 @@
 // The network goes through `httpFetcherProvider` and the proxy decision through
 // `marketInChinaProvider`. Tests override both, so no test touches the network.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/config_providers.dart';
 import '../../core/config/config_schema.dart';
 import '../../core/market/geo_providers.dart';
+import '../../core/market/gh_proxy.dart';
 import '../../core/market/http_fetcher.dart';
 import '../../core/market/market_installer.dart';
 import '../../core/market/market_models.dart';
@@ -106,6 +108,32 @@ final FutureProvider<MarketCatalog> marketCatalogProvider =
   return MarketCatalog(sources: sources, inChina: inChina);
 });
 
+/// Fetches the raw Lua source text of [script] for the read-only code preview.
+final AutoDisposeFutureProviderFamily<String, MarketScript>
+    marketScriptSourceProvider =
+    FutureProvider.autoDispose.family<String, MarketScript>(
+  (Ref ref, MarketScript script) async {
+    final HttpFetcher fetcher = ref.watch(httpFetcherProvider);
+    final bool inChina = await ref.watch(marketInChinaProvider.future);
+    final String url = rawGithubPath(
+      '${script.sourceRepo}/master/${script.file}',
+      inChina: inChina,
+    );
+    final HttpResult res =
+        await fetcher.getBytes(url, maxBytes: 4 * 1024 * 1024);
+    if (!res.isSuccess) {
+      throw Exception('HTTP ${res.statusCode}');
+    }
+    if (res.bodyBytes != null && res.bodyBytes!.isNotEmpty) {
+      return utf8.decode(res.bodyBytes!, allowMalformed: true);
+    }
+    if (res.body.isNotEmpty) {
+      return res.body;
+    }
+    throw Exception('Empty response');
+  },
+);
+
 /// Opens a folder in the system file manager. Null where unsupported.
 typedef FolderOpener = Future<void> Function(String directory);
 
@@ -128,7 +156,7 @@ final Provider<FolderOpener?> scriptFolderOpenerProvider =
 /// Stable key of a script across sources.
 String marketScriptKey(MarketScript s) => '${s.sourceRepo}/${s.file}';
 
-/// Keys of the scripts being installed, and the install action.
+/// Keys of the scripts being installed or updated, and the install action.
 final NotifierProvider<MarketInstallController, Set<String>>
     marketInstallProvider =
     NotifierProvider<MarketInstallController, Set<String>>(
@@ -139,7 +167,8 @@ class MarketInstallController extends Notifier<Set<String>> {
   @override
   Set<String> build() => const <String>{};
 
-  /// Downloads [script], adds the item and saves the config.
+  /// Downloads [script], adds or updates the item (preserving saved `@param`
+  /// values) and saves the config.
   Future<InstallResult> install(MarketScript script) async {
     final String key = marketScriptKey(script);
     if (state.contains(key)) {

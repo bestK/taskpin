@@ -1,7 +1,7 @@
 // The market's source list dialog: add and remove `user/repo` sources.
 //
 // The add/remove rules (8 sources at most, `user/repo` format, no duplicates)
-// are in `core/market/market_source.dart`.
+// are in `core/market/market_sources.dart`.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -90,7 +90,7 @@ class _MarketSourcesDialogState extends ConsumerState<MarketSourcesDialog> {
           children: <Widget>[
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(TpSpacing.s24),
+                padding: const EdgeInsets.all(TpSpacing.s20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -148,14 +148,15 @@ class _MarketSourcesDialogState extends ConsumerState<MarketSourcesDialog> {
             Container(
               color: theme.bg.cardSecondary,
               padding: const EdgeInsets.symmetric(
-                horizontal: TpSpacing.s24,
-                vertical: TpSpacing.s16,
+                horizontal: TpSpacing.s20,
+                vertical: TpSpacing.s12,
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: <Widget>[
                   TpButton(
                     label: l10n.marketClose,
+                    compact: true,
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -181,21 +182,26 @@ class _SourceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final TaskPinTheme theme = TaskPinTheme.of(context);
     return SizedBox(
-      height: TpControlSize.control + TpSpacing.s4,
+      height: TpControlSize.control,
       child: Row(
         children: <Widget>[
           Expanded(
-            child: TpText(
+            child: Text(
               source,
-              style: TpTypography.body,
+              maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: TpTypography.mono
+                  .toTextStyle()
+                  .copyWith(color: theme.text.primary),
             ),
           ),
           TpButton(
             label: removeLabel,
             icon: TpIcons.delete,
             variant: TpButtonVariant.icon,
+            compact: true,
             onPressed: onRemove,
           ),
         ],

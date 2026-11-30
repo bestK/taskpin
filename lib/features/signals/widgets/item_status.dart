@@ -1,23 +1,7 @@
 // Derived status for one signal.
 //
-// The plan's bar language has four states — running / stale / error / paused —
-// and `TpBarState` (taskpin_design) already models them. The management list
-// needs the same vocabulary, so this file maps a `PinItem` plus what we can know
-// about it to a `TpStateKind`.
-//
-// ---------------------------------------------------------------------------
-// WHAT THIS CAN AND CANNOT KNOW (Phase 5)
-// ---------------------------------------------------------------------------
-// There is no engine in Dart yet (Phase 3 owns the FFI bridge), so there is no
-// live "last run" or error text. This file therefore reports the states that are
-// knowable from the config and the filesystem — a missing script, a URL item
-// with no URL, a pinned item — and marks everything else `neutral` rather than
-// inventing a healthy-looking green dot.
-//
-// That is deliberate: a green "running" dot that is not backed by a real result
-// is worse than no dot, because it teaches the user to trust it. Once Phase 3
-// lands, `ScriptResult` feeds `lastUpdated`/`error` and the `neutral` fallbacks
-// become real states.
+// Models both config-level readiness (missing/unset script, unset URL) and
+// live 5-state runtime status (running, loading, stale, error, unpinned).
 //
 // Pure Dart (`dart:io` only) so the classification rules are unit-testable
 // without a Flutter SDK.
@@ -67,6 +51,12 @@ class SignalStatus {
       reason != SignalStatusReason.scriptMissing &&
       reason != SignalStatusReason.scriptUnset &&
       reason != SignalStatusReason.urlUnset;
+
+  /// Whether the issue is a missing or unset local Lua script file (the ONLY
+  /// case where "Relocate script" makes sense).
+  bool get needsScriptFile =>
+      reason == SignalStatusReason.scriptMissing ||
+      reason == SignalStatusReason.scriptUnset;
 
   /// Classify [item].
   ///
@@ -121,10 +111,65 @@ class SignalStatus {
   }
 }
 
+/// Live 5-state runtime classification for workbench rows, inspector header,
+/// and taskbar preview segments.
+enum SignalRuntimeState {
+  /// Pinned, runnable, no error, and recently updated (or awaiting first tick).
+  running,
+
+  /// A refresh is currently in flight.
+  loading,
+
+  /// Pinned, no error, but `age > max(2 * interval, 10 s)`.
+  stale,
+
+  /// Missing/unset config source OR a runtime Lua/HTTP error.
+  error,
+
+  /// Runnable but not pinned to the taskbar.
+  unpinned,
+}
+
+/// Minimum staleness window in milliseconds (10 s) so short-interval items do
+/// not flicker stale during normal timer jitter.
+const int kMinStaleWindowMs = 10000;
+
+/// Returns true when a pinned item's last update is older than
+/// `max(2 * intervalMs, 10s)`.
+bool isSnapshotStale(
+  PinItem item,
+  DateTime? updatedAt, {
+  DateTime? now,
+}) {
+  if (!item.pinned || updatedAt == null) return false;
+  final int intervalMs = item.intervalMs > 0 ? item.intervalMs : 5000;
+  final int thresholdMs =
+      intervalMs * 2 > kMinStaleWindowMs ? intervalMs * 2 : kMinStaleWindowMs;
+  final DateTime clock = now ?? DateTime.now();
+  return clock.difference(updatedAt).inMilliseconds > thresholdMs;
+}
+
+/// Resolves the live 5-state classification for [item].
+SignalRuntimeState resolveSignalRuntimeState({
+  required PinItem item,
+  required SignalStatus configStatus,
+  required bool isRefreshing,
+  required DateTime? updatedAt,
+  required String? runtimeError,
+  DateTime? now,
+}) {
+  if (!configStatus.isRunnable) return SignalRuntimeState.error;
+  final bool hasRunError =
+      item.pinned && runtimeError != null && runtimeError.trim().isNotEmpty;
+  if (hasRunError) return SignalRuntimeState.error;
+  if (!item.pinned) return SignalRuntimeState.unpinned;
+  if (isRefreshing) return SignalRuntimeState.loading;
+  if (isSnapshotStale(item, updatedAt, now: now)) {
+    return SignalRuntimeState.stale;
+  }
+  return SignalRuntimeState.running;
+}
+
 /// A local mirror of `TpStateKind`, so this file does not import
 /// `package:flutter` (and stays unit-testable without the Flutter SDK).
-///
-/// `signal_list_tile.dart` maps this to the real `TpStateKind` in one place; a
-/// test asserts the two stay in step, so a new state cannot be added to the
-/// design system without this file being updated.
 enum TpStateKindLike { success, warning, danger, info, neutral }

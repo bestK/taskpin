@@ -1,24 +1,17 @@
-// Page frame: the stage opening, then content, scrollable.
-//
-// The page opens the way a product page does: a large tight headline, one
-// secondary line under it, actions on the right, then the content. Margin is
-// 24 below 1000 px of content width and 36 above; content is at most 1000 px
-// wide.
-//
-// A page that wants the spotlight behind its opening passes [stage] (a
-// [TpStageBackdrop]); it is painted under the header only, so the list below
-// reads on the plain ground.
+// Page frame: compact single-row 22 px header + scrollable content, or
+// full-bleed workbench mode for Master-Detail views.
 
 import 'package:flutter/material.dart';
 import 'package:taskpin_design/taskpin_design.dart';
 
-/// Content width above which the larger page margin applies.
+/// Content width above which the wider page margin applies.
 const double kPageWideBreakpoint = 1000;
 
-/// Maximum width of page content.
-const double kPageMaxContentWidth = 1000;
+/// Maximum width of centered page content.
+const double kPageMaxContentWidth = TpSpacing.pageMaxWidth;
 
-/// A routed page: stage header and a scrollable column of [children].
+/// A routed page: compact single-row header and scrollable column of
+/// [children], or a [fullBleed] container for split workbenches.
 class AppPage extends StatelessWidget {
   const AppPage({
     super.key,
@@ -30,102 +23,83 @@ class AppPage extends StatelessWidget {
     this.children = const <Widget>[],
     this.stage,
     this.hero,
-  }) : assert(title != null || breadcrumb != null || hero != null);
+    this.fullBleed = false,
+    this.body,
+  }) : assert(
+          fullBleed || title != null || breadcrumb != null || hero != null,
+        );
 
-  /// Page title. Ignored when [breadcrumb] is set.
+  /// Page title (`TpTypography.title`, 22/28 w600). Ignored when [breadcrumb]
+  /// is set.
   final String? title;
 
-  /// Path shown instead of the title on a second-level page.
+  /// Path shown instead of [title] on a detail page.
   final List<TpBreadcrumbSegment>? breadcrumb;
 
-  /// Widget under the title, e.g. the project status line.
+  /// Optional concise line or status widget under the title.
   final Widget? subtitle;
 
-  /// Controls placed on the title row, left of [actions]. The project page
-  /// puts its search field here.
+  /// Controls placed inline to the left of [actions] on the title row.
   final List<Widget> headerTrailing;
 
-  /// Header actions, right-aligned.
+  /// Right-aligned header actions on the title row.
   final List<Widget> actions;
 
   /// Page content under the header.
   final List<Widget> children;
 
-  /// Backdrop painted behind the header, e.g. [TpStageBackdrop].
+  /// Deprecated legacy backdrop parameter (ignored — no spotlight chrome).
   final Widget? stage;
 
-  /// Replaces the headline with a widget of the page's own, e.g. the one
-  /// sentence that opens the project stage. [title] is then unused.
+  /// Optional replacement for the title widget.
   final Widget? hero;
+
+  /// Removes outer padding, maxWidth clamping, header chrome, and scroll view
+  /// so Master-Detail workbenches own the full pane height.
+  final bool fullBleed;
+
+  /// Single child used when [fullBleed] is true (falls back to [children]).
+  final Widget? body;
 
   @override
   Widget build(BuildContext context) {
+    if (fullBleed) {
+      return body ??
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          );
+    }
+
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double margin =
-            constraints.maxWidth < kPageWideBreakpoint ? 24 : 36;
-        final Widget header = _StageHeader(
-          title: title,
-          breadcrumb: breadcrumb,
-          subtitle: subtitle,
-          hero: hero,
-          actions: <Widget>[...headerTrailing, ...actions],
-        );
+        final double margin = constraints.maxWidth < kPageWideBreakpoint
+            ? TpSpacing.pageMarginNarrow
+            : TpSpacing.pageMarginWide;
+        final List<Widget> allActions = <Widget>[
+          ...headerTrailing,
+          ...actions,
+        ];
 
-        // The content column is CENTRED, not left-anchored. On a wide window a
-        // 1000 px column pinned to the left edge leaves a dead field on the
-        // right and puts the header's actions at the column's edge rather than
-        // the page's — the search field and the primary button floated in the
-        // middle of the window. Centring is what the stage world does: one
-        // column, one centre line, whatever the window width.
         return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(margin, 0, margin, 48),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              if (stage == null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 40),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: kPageMaxContentWidth,
-                      ),
-                      child: header,
-                    ),
+          padding: EdgeInsets.fromLTRB(margin, TpSpacing.s16, margin, 32),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: kPageMaxContentWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _CompactPageHeader(
+                    title: title,
+                    breadcrumb: breadcrumb,
+                    subtitle: subtitle,
+                    hero: hero,
+                    actions: allActions,
                   ),
-                )
-              else
-                Stack(
-                  children: <Widget>[
-                    // The stage spans the window; the words sit on the
-                    // content column.
-                    Positioned.fill(child: stage!),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 56, bottom: 8),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: kPageMaxContentWidth,
-                          ),
-                          child: header,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: kPageMaxContentWidth,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: children,
-                  ),
-                ),
+                  ...children,
+                ],
               ),
-            ],
+            ),
           ),
         );
       },
@@ -133,9 +107,9 @@ class AppPage extends StatelessWidget {
   }
 }
 
-/// The opening: headline (or breadcrumb), one line under it, actions right.
-class _StageHeader extends StatelessWidget {
-  const _StageHeader({
+/// Compact single-row page header: 22 px title left, inline actions right.
+class _CompactPageHeader extends StatelessWidget {
+  const _CompactPageHeader({
     required this.title,
     required this.breadcrumb,
     required this.subtitle,
@@ -156,13 +130,15 @@ class _StageHeader extends StatelessWidget {
 
     final Widget heading = hero ??
         (crumbs != null && crumbs.isNotEmpty
-        ? TpBreadcrumb(segments: crumbs, role: TpTypography.headline)
-        : Text(
-            title ?? '',
-            style: TpTypography.headline
-                .toTextStyle()
-                .copyWith(color: theme.text.primary),
-          ));
+            ? TpBreadcrumb(segments: crumbs, role: TpTypography.title)
+            : Text(
+                title ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TpTypography.title
+                    .toTextStyle()
+                    .copyWith(color: theme.text.primary),
+              ));
 
     final Widget headingBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -170,41 +146,45 @@ class _StageHeader extends StatelessWidget {
       children: <Widget>[
         heading,
         if (subtitle != null) ...<Widget>[
-          const SizedBox(height: TpSpacing.s12),
+          const SizedBox(height: TpSpacing.s4),
           subtitle!,
         ],
       ],
     );
 
-    final Widget actionRow = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        for (int i = 0; i < actions.length; i++) ...<Widget>[
-          if (i > 0) const SizedBox(width: TpSpacing.s12),
-          actions[i],
-        ],
-      ],
+    final Widget actionRow = Wrap(
+      spacing: TpSpacing.s8,
+      runSpacing: TpSpacing.s8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: actions,
     );
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          // Actions ride above the headline, right-aligned, the way a product
-          // page puts its search and its one button in the bar above the
-          // statement. Keeping them out of the headline's row is what lets the
-          // statement run the full content width on one line.
-          if (actions.isNotEmpty) ...<Widget>[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: <Widget>[Flexible(child: actionRow)],
-            ),
-            const SizedBox(height: TpSpacing.s24),
-          ],
-          headingBlock,
-        ],
+      padding: const EdgeInsets.only(bottom: TpSpacing.s12),
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          if (actions.isNotEmpty && constraints.maxWidth < 640) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                headingBlock,
+                const SizedBox(height: TpSpacing.s12),
+                actionRow,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              Expanded(child: headingBlock),
+              if (actions.isNotEmpty) ...<Widget>[
+                const SizedBox(width: TpSpacing.s12),
+                actionRow,
+              ],
+            ],
+          );
+        },
       ),
     );
   }

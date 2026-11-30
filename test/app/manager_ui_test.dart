@@ -1,26 +1,34 @@
-// Structure of the manager window: shell, project list, project detail,
-// settings and the two stub pages. Runs against an in-memory config; the engine
-// and the bar controller are replaced with fakes.
+// Comprehensive widget tests for the redesigned TaskPin manager window:
+// collapsible TpNavRail, Live Diagnostics Drawer, Hero 1:1 Taskbar Stage,
+// Master-Detail Signals Workbench, Inspector Calibration Bay & tabs,
+// RGB<->BGR ConfigColorField, zero-clutter Settings, keyboard shortcuts,
+// and narrow / 1.5x textScale no-overflow guarantees.
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:taskpin/app/shell/routes.dart';
+import 'package:taskpin/core/app/app_providers.dart';
+import 'package:taskpin/core/bar/bar_channel.dart';
 import 'package:taskpin/core/bar/bar_controller.dart';
 import 'package:taskpin/core/config/config_providers.dart';
 import 'package:taskpin/core/config/config_repository.dart';
 import 'package:taskpin/core/config/config_schema.dart';
 import 'package:taskpin/core/engine/engine_provider.dart';
-import 'package:taskpin/features/signals/signals_editor_page.dart' show ClickMode;
-import 'package:taskpin/features/signals/signals_list_page.dart'
-    show kProjectRowHeight;
-import 'package:taskpin/features/signals/widgets/avatar.dart';
+import 'package:taskpin/features/diagnostics/diagnostics_drawer.dart';
+import 'package:taskpin/features/market/sources_dialog.dart';
+import 'package:taskpin/features/signals/signals_editor_page.dart'
+    show SignalsEditorPage;
+import 'package:taskpin/features/signals/widgets/color_picker_popup.dart';
+import 'package:taskpin/features/signals/widgets/config_color_field.dart';
+import 'package:taskpin/features/signals/widgets/taskbar_preview.dart';
 import 'package:taskpin/l10n/app_localizations.dart';
 import 'package:taskpin_design/taskpin_design.dart';
-import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 /// A repository that never touches the disk.
 class _MemoryRepository extends ConfigRepository {
@@ -41,10 +49,26 @@ class _MemoryRepository extends ConfigRepository {
   Future<void> flush() async {}
 }
 
-/// A bar controller that does nothing.
-class _IdleBars extends BarNotifier {
+/// A fake bar controller that serves scripted snapshots and records refreshes.
+class _FakeBars extends BarNotifier {
+  _FakeBars({BarState? initial}) : _initial = initial ?? const BarState();
+
+  final BarState _initial;
+  final List<int> refreshedItems = <int>[];
+  int refreshAllCalls = 0;
+
   @override
-  BarState build() => const BarState();
+  BarState build() => _initial;
+
+  @override
+  Future<void> refreshItem(int index) async {
+    refreshedItems.add(index);
+  }
+
+  @override
+  Future<void> refreshAll() async {
+    refreshAllCalls++;
+  }
 }
 
 /// Answers the OS file dialog without opening it.
@@ -52,7 +76,7 @@ class _FakeFileSelector extends FileSelectorPlatform
     with MockPlatformInterfaceMixin {
   _FakeFileSelector(this.picked);
 
-  final String picked;
+  final String? picked;
   List<String> extensions = <String>[];
   String? initialDirectory;
 
@@ -66,7 +90,7 @@ class _FakeFileSelector extends FileSelectorPlatform
     extensions = (acceptedTypeGroups ?? const <XTypeGroup>[])
         .expand((XTypeGroup group) => group.extensions ?? const <String>[])
         .toList();
-    return XFile(picked);
+    return picked == null ? null : XFile(picked!);
   }
 }
 
@@ -79,34 +103,69 @@ PinItem _url(String name, {bool pinned = false, int intervalMs = 5000}) =>
       pinned: pinned,
     );
 
-PinItem _lua(String name, {String path = r'C:\scripts\hud_clock.lua'}) =>
-    PinItem(type: PinItemType.lua, name: name, luaPath: path, intervalMs: 5000);
+PinItem _lua(
+  String name, {
+  String path = r'C:\scripts\hud_clock.lua',
+  bool pinned = false,
+}) =>
+    PinItem(
+      type: PinItemType.lua,
+      name: name,
+      luaPath: path,
+      intervalMs: 5000,
+      pinned: pinned,
+    );
 
-Future<GoRouter> _pump(
+TaskPinConfig _config(List<PinItem> items) =>
+    TaskPinConfig(items: items, sources: <String>['bestK/taskpin-plugins']);
+
+class _PumpHandle {
+  const _PumpHandle({
+    required this.router,
+    required this.bars,
+    required this.container,
+  });
+
+  final GoRouter router;
+  final _FakeBars bars;
+  final ProviderContainer container;
+}
+
+Future<_PumpHandle> _pump(
   WidgetTester tester,
   TaskPinConfig config, {
-  Size size = const Size(1400, 1000),
+  Size size = const Size(1200, 760),
   String location = AppRoutes.signals,
   Brightness brightness = Brightness.dark,
   double textScale = 1,
+  BarState? barState,
+  VoidCallback? exitRequest,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
+  final _FakeBars fakeBars = _FakeBars(initial: barState);
   final GoRouter router = buildRouter();
   router.go(location);
 
+  final ProviderContainer container = ProviderContainer(
+    overrides: <Override>[
+      configRepositoryProvider.overrideWithValue(_MemoryRepository()),
+      initialConfigProvider.overrideWithValue(config),
+      barControllerProvider.overrideWith(() => fakeBars),
+      engineProvider.overrideWith((Ref ref) async {
+        throw StateError('engine disabled in tests');
+      }),
+      if (exitRequest != null)
+        exitRequestProvider.overrideWithValue(exitRequest),
+    ],
+  );
+  addTearDown(container.dispose);
+
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: <Override>[
-        configRepositoryProvider.overrideWithValue(_MemoryRepository()),
-        initialConfigProvider.overrideWithValue(config),
-        barControllerProvider.overrideWith(_IdleBars.new),
-        engineProvider.overrideWith((Ref ref) async {
-          throw StateError('engine disabled in tests');
-        }),
-      ],
+    UncontrolledProviderScope(
+      container: container,
       child: MaterialApp.router(
         routerConfig: router,
         locale: const Locale('zh'),
@@ -131,242 +190,370 @@ Future<GoRouter> _pump(
     ),
   );
   await tester.pumpAndSettle();
-  return router;
+  return _PumpHandle(router: router, bars: fakeBars, container: container);
 }
 
-TaskPinConfig _config(List<PinItem> items) =>
-    TaskPinConfig(items: items, sources: <String>['bestK/taskpin-plugins']);
-
 void main() {
-  group('shell', () {
-    testWidgets('top nav has four destinations and none of the old chrome', (
-      WidgetTester tester,
-    ) async {
+  group('shell & navigation', () {
+    testWidgets('uses collapsible TpNavRail with 3 destinations and no dead logs tab',
+        (WidgetTester tester) async {
       await _pump(tester, _config(<PinItem>[_url('Price')]));
 
+      expect(find.byType(TpNavRail), findsOneWidget);
+      expect(find.byType(TpTopNav), findsNothing);
       expect(find.text('项目'), findsWidgets);
       expect(find.text('插件市场'), findsOneWidget);
-      expect(find.text('日志'), findsOneWidget);
       expect(find.text('设置'), findsOneWidget);
+      expect(find.text('日志'), findsNothing);
+      expect(find.text('诊断'), findsOneWidget);
 
-      for (final String gone in <String>[
-        'TASKBAR DOCK',
-        'Avionics Telemetry Deck',
-        'BARS IN TRAY',
-        'DOCK STANDBY',
-        'LIGHT',
-        'DARK',
-        'Direct2D Native Engine',
-      ]) {
-        expect(find.textContaining(gone), findsNothing, reason: gone);
-      }
-      expect(find.byType(TpTaskbarFlightStrip), findsNothing);
+      // Expanded width at 1200x760.
+      expect(
+        tester.getSize(find.byType(TpNavRail)).width,
+        TpControlSize.navWidth,
+      );
+
+      // Collapses to compact 52px rail below 1040px (800x560 min window).
+      tester.view.physicalSize = const Size(800, 560);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(TpNavRail)).width,
+        TpControlSize.navCompactWidth,
+      );
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the nav is a centered 52 px bar with four words', (
+    testWidgets('rail navigation switches between routes', (
       WidgetTester tester,
     ) async {
-      await _pump(tester, _config(<PinItem>[_url('Price')]));
-      final Finder nav = find.byType(TpTopNav);
-      expect(nav, findsOneWidget);
-      expect(tester.getSize(nav).height, TpControlSize.topNav);
-
-      // The bar spans the window and the words sit at its centre.
-      final double navCentre = tester.getCenter(nav).dx;
-      final double wordsCentre =
-          (tester.getTopLeft(find.text('项目').last).dx +
-                  tester.getTopRight(find.text('设置')).dx) /
-              2;
-      expect((navCentre - wordsCentre).abs(), lessThan(60));
-    });
-
-    testWidgets('nav item navigates', (WidgetTester tester) async {
-      final GoRouter router = await _pump(tester, _config(<PinItem>[]));
+      final _PumpHandle h = await _pump(tester, _config(<PinItem>[]));
       await tester.tap(find.text('设置'));
       await tester.pumpAndSettle();
-      expect(router.routeInformationProvider.value.uri.path, AppRoutes.settings);
+      expect(h.router.routeInformationProvider.value.uri.path, AppRoutes.settings);
+    });
+
+    testWidgets('Diagnostics Drawer opens via rail footer, Ctrl+J, or /diagnostics and shows selectable errors with Copy & Retry',
+        (WidgetTester tester) async {
+      final _PumpHandle h = await _pump(
+        tester,
+        _config(<PinItem>[
+          _url('Price', pinned: true),
+          _lua('Clock', path: r'C:\nowhere\missing.lua'),
+        ]),
+        barState: BarState(
+          engineReady: true,
+          bars: <int, BarSnapshot>{
+            0: BarSnapshot(
+              itemIndex: 0,
+              width: 200,
+              x: -1,
+              state: BarItemState.error,
+              spanCount: 0,
+              text: '',
+              error: 'HTTP 503 Service Unavailable',
+              updatedAt: DateTime.now(),
+            ),
+          },
+        ),
+      );
+
+      expect(find.byType(DiagnosticsDrawer), findsNothing);
+
+      // Open via rail footer button.
+      await tester.tap(find.text('诊断'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DiagnosticsDrawer), findsOneWidget);
+      expect(find.text('Lua 引擎就绪'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(DiagnosticsDrawer),
+          matching: find.textContaining('HTTP 503 Service Unavailable'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('找不到脚本文件'), findsWidgets);
+      expect(find.byType(SelectableText), findsWidgets);
+
+      // Retry calls BarNotifier.refreshItem(0).
+      await tester.tap(find.descendant(
+        of: find.byType(DiagnosticsDrawer),
+        matching: find.widgetWithText(TpButton, '重试'),
+      ));
+      await tester.pump();
+      expect(h.bars.refreshedItems, contains(0));
+
+      // Copy error triggers toast.
+      await tester.tap(find.descendant(
+        of: find.byType(DiagnosticsDrawer),
+        matching: find.widgetWithText(TpButton, '复制错误'),
+      ).first);
+      await tester.pump();
+      expect(find.text('已复制错误'), findsOneWidget);
+
+      // Esc closes the drawer.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(DiagnosticsDrawer), findsNothing);
+
+      // Ctrl+J re-opens it.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.byType(DiagnosticsDrawer), findsOneWidget);
+
+      // Let toast dismiss timer complete cleanly.
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('/diagnostics route opens DiagnosticsDrawer instead of PlaceholderPage',
+        (WidgetTester tester) async {
+      final _PumpHandle h = await _pump(
+        tester,
+        _config(<PinItem>[]),
+        location: AppRoutes.diagnostics,
+      );
+      expect(h.router.routeInformationProvider.value.uri.path, AppRoutes.signals);
+      expect(find.byType(DiagnosticsDrawer), findsOneWidget);
+      expect(find.text('一切正常'), findsOneWidget);
+      expect(find.text('暂无日志'), findsNothing);
+    });
+
+    testWidgets('bars kill-switch shows paused banner and Resume restores it', (
+      WidgetTester tester,
+    ) async {
+      final _PumpHandle h =
+          await _pump(tester, _config(<PinItem>[_url('Price', pinned: true)]));
+
+      expect(h.container.read(barsEnabledProvider), isTrue);
+      expect(find.text('任务栏条已暂停。'), findsNothing);
+
+      await tester.tap(find.text('任务栏运行中'));
+      await tester.pumpAndSettle();
+      expect(h.container.read(barsEnabledProvider), isFalse);
+      expect(find.text('任务栏条已暂停。'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TpButton, '恢复'));
+      await tester.pumpAndSettle();
+      expect(h.container.read(barsEnabledProvider), isTrue);
+      expect(find.text('任务栏条已暂停。'), findsNothing);
     });
   });
 
-  group('project list', () {
-    testWidgets('status groups, cards and the taskbar preview', (
-      WidgetTester tester,
-    ) async {
+  group('hero taskbar stage & workbench', () {
+    testWidgets('HeroTaskbarStage shows pinned/16 counter and Dark/Light backdrop toggle',
+        (WidgetTester tester) async {
+      final _PumpHandle h = await _pump(
+        tester,
+        _config(<PinItem>[
+          _url('Price', pinned: true),
+          _url('Weather', pinned: false),
+        ]),
+      );
+
+      expect(find.byType(HeroTaskbarStage), findsOneWidget);
+      expect(find.text('已固定 1 / 16'), findsOneWidget);
+      expect(h.container.read(taskbarBackdropBrightnessProvider), Brightness.dark);
+
+      // Toggle simulated Windows taskbar backdrop to Light.
+      await tester.tap(find.descendant(
+        of: find.byType(HeroTaskbarStage),
+        matching: find.text('浅色'),
+      ));
+      await tester.pumpAndSettle();
+      expect(h.container.read(taskbarBackdropBrightnessProvider), Brightness.light);
+    });
+
+    testWidgets('Master-Detail renders split pane at 1200x760 and 800x560 without overflow',
+        (WidgetTester tester) async {
       await _pump(
         tester,
         _config(<PinItem>[
           _url('Price', pinned: true),
           _lua('Clock', path: r'C:\nowhere\missing.lua'),
         ]),
+        size: const Size(1200, 760),
       );
 
-      expect(find.byType(TpListGroup), findsNothing);
-      expect(find.byType(TpListRow), findsNothing);
-      // One switch on the running row, one on the stopped row.
-      expect(find.byType(TpSwitch), findsNWidgets(2));
+      expect(find.byType(TpSplitPane), findsOneWidget);
+      expect(find.byType(SignalsEditorPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-      // The stage sentence, the preview caption and the row statuses.
-      expect(find.text('1 个在任务栏上，1 个要你看。'), findsOneWidget);
-      expect(find.textContaining('运行中'), findsOneWidget);
-      expect(find.text('任务栏预览  1 个插件'), findsOneWidget);
-      expect(find.text('拖动调整顺序'), findsOneWidget);
-
-      // Error banner and the attention row's problem text.
-      expect(find.text('1 个项目找不到脚本文件，可能已被移动或删除。'), findsOneWidget);
-      expect(find.text('找不到脚本文件'), findsOneWidget);
-
-      for (final String gone in <String>['PINNED', 'PIN', 'Showing', 'All (']) {
-        expect(find.textContaining(gone), findsNothing, reason: gone);
-      }
-      expect(find.byType(TpSourceChip), findsNothing);
-      expect(find.byType(TpIntervalBadge), findsNothing);
-      expect(find.byType(TpSplitPane), findsNothing);
+      tester.view.physicalSize = const Size(800, 560);
+      await tester.pumpAndSettle();
+      expect(find.byType(TpSplitPane), findsOneWidget);
+      expect(find.byType(SignalsEditorPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('every project is one row of the same height', (
-      WidgetTester tester,
-    ) async {
+    testWidgets('contextual attention strips separate missing scripts from runtime errors',
+        (WidgetTester tester) async {
       await _pump(
         tester,
         _config(<PinItem>[
-          _url('Stopped A'),
-          _url('Stopped B'),
-          _lua('Missing', path: 'C:/nowhere/missing.lua'),
+          _url('Price', pinned: true),
+          _lua('Missing', path: r'C:\nowhere\missing.lua'),
         ]),
+        barState: BarState(
+          engineReady: true,
+          bars: <int, BarSnapshot>{
+            0: BarSnapshot(
+              itemIndex: 0,
+              width: 200,
+              x: -1,
+              state: BarItemState.error,
+              spanCount: 0,
+              text: '',
+              error: 'HTTP 500',
+              updatedAt: DateTime.now(),
+            ),
+          },
+        ),
       );
 
-      for (final String name in <String>['Stopped A', 'Stopped B', 'Missing']) {
-        final Finder row = find
-            .ancestor(of: find.text(name), matching: find.byType(SizedBox))
-            .last;
-        expect(tester.getSize(row).height, kProjectRowHeight, reason: name);
-      }
+      expect(find.text('1 个项目找不到脚本文件'), findsOneWidget);
+      expect(find.text('1 个项目运行出错'), findsOneWidget);
+
+      // Clicking Inspect on runtime error strip opens DiagnosticsDrawer.
+      await tester.tap(find.widgetWithText(TpButton, '查看错误').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(DiagnosticsDrawer), findsOneWidget);
     });
 
-    for (final double scale in <double>[1, 1.5]) {
-      testWidgets('project cards do not overflow at ${scale}x text', (
-        WidgetTester tester,
-      ) async {
-        await _pump(
-          tester,
-          _config(<PinItem>[
-            _url('Running', pinned: true),
-            _url('Stopped'),
-            _lua('Missing', path: r'C:\nowhere\missing.lua'),
-          ]),
-          textScale: scale,
-        );
-        expect(tester.takeException(), isNull);
+    testWidgets('zero-orphan + New sheet writes 0 items when cancelled and creates URL item on confirm',
+        (WidgetTester tester) async {
+      final FileSelectorPlatform previous = FileSelectorPlatform.instance;
+      FileSelectorPlatform.instance = _FakeFileSelector(null);
+      addTearDown(() => FileSelectorPlatform.instance = previous);
 
-        // The fixed row height holds at both scales.
-        for (final String name in <String>['Running', 'Stopped', 'Missing']) {
-          final Finder row = find
-              .ancestor(
-                of: find.text(name),
-                matching: find.byType(SizedBox),
-              )
-              .last;
-          expect(tester.getSize(row).height, kProjectRowHeight, reason: name);
-        }
-      });
-    }
+      final TaskPinConfig config = _config(<PinItem>[]);
+      await _pump(tester, config);
 
-    testWidgets('interval is formatted in the largest whole unit', (
-      WidgetTester tester,
-    ) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[
-          _url('A', intervalMs: 500),
-          _url('B', intervalMs: 120000),
-          _url('C', intervalMs: 3600000),
-        ]),
+      expect(find.byType(TpEmptyState), findsOneWidget);
+      expect(find.text('还没有项目'), findsOneWidget);
+
+      // Open creation dialog, choose Lua script, cancel OS picker -> 0 items.
+      await tester.tap(find.text('添加项目'));
+      await tester.pumpAndSettle();
+      expect(find.text('新建项目'), findsOneWidget);
+
+      await tester.tap(find.text('选择 Lua 脚本'));
+      await tester.pumpAndSettle();
+      expect(config.items, isEmpty);
+
+      // Open creation dialog, create URL signal on confirm.
+      await tester.tap(find.text('添加项目'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('监控 URL'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        ).first,
+        'https://status.example.com/health',
       );
-      expect(find.textContaining('每 500 毫秒'), findsOneWidget);
-      expect(find.textContaining('每 2 分钟'), findsOneWidget);
-      expect(find.textContaining('每 1 小时'), findsOneWidget);
-    });
-
-    testWidgets('the search field is always in the header, 320 wide', (
-      WidgetTester tester,
-    ) async {
-      await _pump(tester, _config(<PinItem>[_url('P0')]));
-      expect(find.byType(TpTextField), findsOneWidget);
-      expect(
-        tester.getSize(find.ancestor(
-          of: find.byType(TpTextField),
-          matching: find.byType(SizedBox),
-        ).first).width,
-        320,
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byType(TextField),
+        ).last,
+        'API Latency',
       );
-      expect(find.text('Ctrl K'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TpButton, '添加'));
+      await tester.pumpAndSettle();
+
+      expect(config.items, hasLength(1));
+      expect(config.items.single.name, 'API Latency');
+      expect(config.items.single.url, 'https://status.example.com/health');
+      expect(config.items.single.type, PinItemType.url);
     });
 
-    testWidgets('search filters cards by name', (WidgetTester tester) async {
+    testWidgets('search filters roster items', (WidgetTester tester) async {
       await _pump(
         tester,
         _config(<PinItem>[_url('Price'), _url('Weather')]),
       );
-      await tester.enterText(find.byType(TextField), 'wea');
+
+      final Finder searchField = find.descendant(
+        of: find.byType(TpTextField).first,
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(searchField, 'wea');
       await tester.pump();
-      expect(find.text('Weather'), findsOneWidget);
+      expect(find.text('Weather'), findsWidgets);
       expect(find.text('Price'), findsNothing);
 
-      await tester.enterText(find.byType(TextField), 'zzz');
+      await tester.enterText(searchField, 'zzz');
       await tester.pump();
       expect(find.text('没有匹配的项目'), findsOneWidget);
     });
 
-    testWidgets('the pin switch changes the item', (WidgetTester tester) async {
+    testWidgets('Lua inspector hides URL click selector and shows script-managed note',
+        (WidgetTester tester) async {
+      await _pump(
+        tester,
+        _config(<PinItem>[_lua('Clock')]),
+      );
+
+      // Setup tab shows unified script file picker + Open & Open with.
+      expect(find.text('脚本文件'), findsOneWidget);
+      expect(find.text('选择文件'), findsOneWidget);
+
+      // Switch to Display & Click tab.
+      await tester.tap(find.text('外观与点击'));
+      await tester.pumpAndSettle();
+      expect(find.text('点击行为由 Lua 脚本自身控制。'), findsOneWidget);
+      expect(find.text('弹出窗口'), findsOneWidget);
+      expect(find.text('打开链接'), findsNothing);
+    });
+
+    testWidgets('URL inspector maps Click action onto clickEnabled and clickUrl',
+        (WidgetTester tester) async {
       final TaskPinConfig config = _config(<PinItem>[_url('Price')]);
       await _pump(tester, config);
 
-      await tester.tap(find.byType(TpSwitch));
+      await tester.tap(find.text('外观与点击'));
       await tester.pumpAndSettle();
 
-      expect(config.items.single.pinned, isTrue);
-      expect(tester.widget<TpSwitch>(find.byType(TpSwitch)).value, isTrue);
+      expect(config.items.single.clickEnabled, isFalse);
+      await tester.tap(find.text('打开链接'));
+      await tester.pumpAndSettle();
+      expect(config.items.single.clickEnabled, isTrue);
+      expect(find.text('链接地址'), findsOneWidget);
+
+      await tester.tap(find.text('无'));
+      await tester.pumpAndSettle();
+      expect(config.items.single.clickEnabled, isFalse);
     });
 
-    testWidgets('empty list shows the empty state with one add button', (
+    testWidgets('choosing a script file fills luaPath with .lua filter', (
       WidgetTester tester,
     ) async {
-      await _pump(tester, _config(<PinItem>[]));
+      final FileSelectorPlatform previous = FileSelectorPlatform.instance;
+      final _FakeFileSelector picker =
+          _FakeFileSelector(r'C:\taskpin-test\scripts\clock.lua');
+      FileSelectorPlatform.instance = picker;
+      addTearDown(() => FileSelectorPlatform.instance = previous);
 
-      expect(find.byType(TpEmptyState), findsOneWidget);
-      expect(find.text('还没有项目'), findsOneWidget);
-      expect(find.text('添加项目'), findsOneWidget);
-      expect(find.text('添加'), findsNothing);
+      final TaskPinConfig config = _config(<PinItem>[_lua('Clock', path: '')]);
+      await _pump(tester, config);
+
+      await tester.tap(find.widgetWithText(TpButton, '选择文件'));
+      await tester.pumpAndSettle();
+
+      expect(picker.extensions, contains('lua'));
+      expect(config.items.single.luaPath, r'C:\taskpin-test\scripts\clock.lua');
     });
 
-    testWidgets('header has an add button when there are items', (
-      WidgetTester tester,
-    ) async {
-      await _pump(tester, _config(<PinItem>[_url('Price')]));
-      expect(find.text('添加项目'), findsOneWidget);
-    });
-
-    testWidgets('more menu offers copy and delete', (
+    testWidgets('delete asks for confirmation and removes the item', (
       WidgetTester tester,
     ) async {
       final TaskPinConfig config = _config(<PinItem>[_url('Price')]);
       await _pump(tester, config);
 
-      await tester.tap(find.byIcon(TpIcons.more));
-      await tester.pumpAndSettle();
-      expect(find.text('复制'), findsOneWidget);
-      expect(find.text('删除'), findsOneWidget);
-
-      await tester.tap(find.text('复制'));
-      await tester.pumpAndSettle();
-      expect(config.items, hasLength(2));
-    });
-
-    testWidgets('delete asks for confirmation', (WidgetTester tester) async {
-      final TaskPinConfig config = _config(<PinItem>[_url('Price')]);
-      await _pump(tester, config);
-
-      await tester.tap(find.byIcon(TpIcons.more));
+      await tester.tap(find.byIcon(TpIcons.more).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('删除'));
       await tester.pumpAndSettle();
@@ -376,7 +563,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(config.items, hasLength(1));
 
-      await tester.tap(find.byIcon(TpIcons.more));
+      await tester.tap(find.byIcon(TpIcons.more).first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('删除'));
       await tester.pumpAndSettle();
@@ -390,344 +577,189 @@ void main() {
     });
   });
 
-  group('project detail', () {
-    testWidgets('row tap opens the detail page, full width, with breadcrumb', (
-      WidgetTester tester,
-    ) async {
-      final GoRouter router =
-          await _pump(tester, _config(<PinItem>[_url('Price')]));
-
-      await tester.tap(find.text('Price'));
+  group('RGB <-> BGR color UX', () {
+    testWidgets('ConfigColorField displays RGB #RRGGBB and commits BGR COLORREF',
+        (WidgetTester tester) async {
+      String committed = '00FF0000'; // Win32 BGR blue -> RGB #0000FF
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: const <LocalizationsDelegate<Object>>[
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: TaskPinTheme.dark().toThemeData(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 320,
+                child: ConfigColorField(
+                  wireValue: committed,
+                  allowInherit: false,
+                  onChanged: (String next) => committed = next,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
-      expect(router.routeInformationProvider.value.uri.path, '/signals/0');
-      expect(find.byType(TpBreadcrumb), findsOneWidget);
-      expect(find.byType(TpListGroup), findsNothing);
-      expect(find.byType(TpSplitPane), findsNothing);
+      // Stored BGR 00FF0000 renders as RGB #0000FF.
+      expect(find.text('#0000FF'), findsOneWidget);
 
-      // 项目 > Price; the first segment goes back to the list.
-      await tester.tap(find.descendant(
-        of: find.byType(TpBreadcrumb),
-        matching: find.text('项目'),
-      ));
-      await tester.pumpAndSettle();
-      expect(router.routeInformationProvider.value.uri.path, AppRoutes.signals);
+      // Entering RGB red (#FF0000) commits Win32 BGR 000000FF.
+      await tester.enterText(find.byType(TextField), '#FF0000');
+      await tester.pump();
+      expect(committed, '000000FF');
     });
 
-    testWidgets('sections follow the spec order and there is no save button', (
-      WidgetTester tester,
-    ) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[_url('Price')]),
-        location: '/signals/0',
+    testWidgets('ColorPickerPopup displays RGB hex and omits dead alpha slider',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: const <LocalizationsDelegate<Object>>[
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: TaskPinTheme.dark().toThemeData(),
+          home: const Scaffold(
+            body: ColorPickerPopup(initial: Color(0xFFFF0000)),
+          ),
+        ),
       );
-
-      double y(String text) => tester.getTopLeft(find.text(text).first).dy;
-
-      expect(find.text('运行'), findsOneWidget);
-      expect(find.text('保存'), findsNothing);
-      expect(find.text('预览'), findsOneWidget);
-
-      final List<String> order = <String>[
-        '预览',
-        '常规',
-        '数据源',
-        '外观',
-        '点击行为',
-        '删除项目',
-      ];
-      for (int i = 1; i < order.length; i++) {
-        expect(y(order[i]), greaterThan(y(order[i - 1])),
-            reason: '${order[i]} should be below ${order[i - 1]}');
-      }
-
-      // General fields.
-      expect(find.text('名称'), findsOneWidget);
-      expect(find.text('类型'), findsOneWidget);
-      expect(find.text('刷新间隔'), findsOneWidget);
-      expect(find.text('固定到任务栏'), findsOneWidget);
-
-      // URL data source.
-      expect(find.text('地址'), findsOneWidget);
-      expect(find.text('请求头'), findsOneWidget);
-      expect(find.text('取值表达式'), findsOneWidget);
-    });
-
-    testWidgets('a lua item offers Open and Open with', (
-      WidgetTester tester,
-    ) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[_lua('Clock')]),
-        location: '/signals/0',
-      );
-
-      // The card under the script path: the OS default app, and the editors
-      // found on this machine.
-      expect(find.text('打开脚本'), findsOneWidget);
-      expect(find.text('打开'), findsOneWidget);
-      expect(find.text('打开方式'), findsOneWidget);
-    });
-
-    testWidgets('the preview strip sits on the taskbar colour, 48 high', (
-      WidgetTester tester,
-    ) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[_url('Price')]),
-        location: '/signals/0',
-      );
-
-      final TaskPinTheme theme = TaskPinTheme.of(
-        tester.element(find.byType(TpBreadcrumb)),
-      );
-      final Finder bar = find.byWidgetPredicate(
-        (Widget w) =>
-            w is Container &&
-            w.constraints?.maxHeight == 48 &&
-            w.decoration is BoxDecoration &&
-            (w.decoration! as BoxDecoration).color == theme.taskbarPreview,
-      );
-      expect(bar, findsOneWidget);
-      expect(tester.getSize(bar).height, 48);
-    });
-
-    testWidgets('a failed run shows the error under the preview', (
-      WidgetTester tester,
-    ) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[_url('Price')]),
-        location: '/signals/0',
-      );
-      // The engine is disabled in tests, so the automatic run fails.
-      expect(find.byType(SelectableText), findsOneWidget);
-      expect(find.textContaining('engine disabled in tests'), findsOneWidget);
-    });
-
-    testWidgets('lua items show the script file card', (
-      WidgetTester tester,
-    ) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[_lua('Clock')]),
-        location: '/signals/0',
-      );
-      expect(find.text('脚本文件'), findsOneWidget);
-      expect(find.text('请求头'), findsNothing);
-    });
-
-    testWidgets('choosing a script file fills the path', (
-      WidgetTester tester,
-    ) async {
-      final FileSelectorPlatform previous = FileSelectorPlatform.instance;
-      final _FakeFileSelector picker =
-          _FakeFileSelector(r'C:\taskpin-test\scripts\clock.lua');
-      FileSelectorPlatform.instance = picker;
-      addTearDown(() => FileSelectorPlatform.instance = previous);
-
-      await _pump(
-        tester,
-        _config(<PinItem>[_lua('Clock', path: '')]),
-        location: '/signals/0',
-      );
-      await tester.tap(find.text('选择文件'));
       await tester.pumpAndSettle();
 
-      expect(picker.extensions, contains('lua'));
-      expect(find.textContaining('clock.lua'), findsWidgets);
-    });
-
-    testWidgets('click action maps onto click_enabled and click_url', (
-      WidgetTester tester,
-    ) async {
-      final TaskPinConfig config = _config(<PinItem>[_url('Price')]);
-      await _pump(tester, config, location: '/signals/0');
-
-      Future<void> choose(String label) async {
-        await tester.ensureVisible(find.byType(TpSelect<ClickMode>));
-        await tester.tap(find.byType(TpSelect<ClickMode>));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(label).last);
-        await tester.pumpAndSettle();
-      }
-
-      expect(config.items.single.clickEnabled, isFalse);
-
-      await choose('打开链接');
-      expect(config.items.single.clickEnabled, isTrue);
-      expect(find.text('链接地址'), findsOneWidget);
-
-      config.items.single.clickUrl = 'https://example.com';
-      await choose('弹出窗口');
-      expect(config.items.single.clickEnabled, isTrue);
-      expect(config.items.single.clickUrl, '');
-      expect(find.text('链接地址'), findsNothing);
-
-      await choose('无');
-      expect(config.items.single.clickEnabled, isFalse);
-    });
-
-    testWidgets('delete project confirms, removes and returns to the list', (
-      WidgetTester tester,
-    ) async {
-      final TaskPinConfig config = _config(<PinItem>[_url('Price')]);
-      final GoRouter router =
-          await _pump(tester, config, location: '/signals/0');
-
-      final Finder deleteCard = find.ancestor(
-        of: find.text('删除项目'),
-        matching: find.byType(TpSettingsCard),
-      );
-      await tester.ensureVisible(deleteCard);
-      await tester.tap(find.descendant(
-        of: deleteCard,
-        matching: find.byType(TpButton),
-      ));
-      await tester.pumpAndSettle();
-      expect(find.byType(TpConfirmDialog), findsOneWidget);
-
-      await tester.tap(find.descendant(
-        of: find.byType(TpConfirmDialog),
-        matching: find.text('删除'),
-      ));
-      await tester.pumpAndSettle();
-
-      expect(config.items, isEmpty);
-      expect(router.routeInformationProvider.value.uri.path, AppRoutes.signals);
-      expect(find.text('还没有项目'), findsOneWidget);
-    });
-
-    testWidgets('an unknown id returns to the list', (
-      WidgetTester tester,
-    ) async {
-      final GoRouter router = await _pump(
-        tester,
-        _config(<PinItem>[_url('Price')]),
-        location: '/signals/7',
-      );
-      expect(router.routeInformationProvider.value.uri.path, AppRoutes.signals);
+      expect(find.text('#FF0000'), findsOneWidget);
+      expect(find.text('不透明度'), findsNothing);
+      expect(find.textContaining('BGR'), findsNothing);
     });
   });
 
   group('settings', () {
-    testWidgets('sections, and none of the old chrome', (
-      WidgetTester tester,
-    ) async {
-      await _pump(
+    testWidgets('defaults to ThemeMode.system, renders live preview, position toggle, and zero redundant descriptions',
+        (WidgetTester tester) async {
+      final TaskPinConfig config = _config(<PinItem>[]);
+      final _PumpHandle h = await _pump(
         tester,
-        _config(<PinItem>[]),
+        config,
         location: AppRoutes.settings,
       );
 
-      for (final String title in <String>[
-        '外观',
-        '任务栏默认值',
-        '更新',
-        '插件来源',
-        '关于',
+      expect(h.container.read(persistedThemeModeProvider), ThemeMode.system);
+      expect(find.byType(TpBarPreviewStrip), findsOneWidget);
+      expect(find.text('运行状态'), findsOneWidget);
+      expect(find.text('任务栏默认值'), findsOneWidget);
+      expect(find.text('插件来源'), findsOneWidget);
+      expect(find.text('关于'), findsOneWidget);
+
+      // Redundant secondary subtitles removed.
+      for (final String gone in <String>[
+        '选择浅色或深色，或跟随系统。',
+        '新项目使用的宽度。',
+        '-1 表示自动放置。',
+        '写入日志文件的详细程度。',
       ]) {
-        expect(find.text(title), findsWidgets, reason: title);
+        expect(find.text(gone), findsNothing, reason: gone);
       }
-      expect(find.text('应用主题'), findsOneWidget);
-      expect(find.text('文字过长时滚动'), findsOneWidget);
-      expect(find.textContaining('Quick'), findsNothing);
-      expect(find.textContaining('Master layout'), findsNothing);
-      expect(find.textContaining('GLOBAL'), findsNothing);
-      expect(find.byType(TpSettingsCard), findsWidgets);
-    });
 
-    testWidgets('about expander holds the links', (WidgetTester tester) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[]),
-        location: AppRoutes.settings,
-      );
-      final Finder about = find.ancestor(
-        of: find.textContaining('TaskPin '),
-        matching: find.byType(TpSettingsExpander),
-      );
-      await tester.ensureVisible(about.first);
-      await tester.tap(find.textContaining('TaskPin ').last);
+      // Theme switcher updates persistedThemeModeProvider.
+      await tester.tap(find.text('浅色').first);
       await tester.pumpAndSettle();
-      expect(find.text('GitHub'), findsOneWidget);
-      expect(find.text('反馈'), findsOneWidget);
+      expect(h.container.read(persistedThemeModeProvider), ThemeMode.light);
+
+      // Switching Settings taskbar preview backdrop to Light flags low contrast
+      // on default white text (FFFFFF).
+      expect(find.textContaining('对比度偏低'), findsNothing);
+      await tester.tap(find.text('浅色').last);
+      await tester.pumpAndSettle();
+      expect(h.container.read(taskbarBackdropBrightnessProvider), Brightness.light);
+      expect(find.textContaining('对比度偏低'), findsOneWidget);
+
+      // Position Auto -> Custom reveals X/Y fields without magic -1.
+      expect(config.posX, -1);
+      await tester.tap(find.text('自定义').first);
+      await tester.pumpAndSettle();
+      expect(config.posX, 0);
+      expect(config.posY, 0);
+
+      // Manage Sources opens MarketSourcesDialog.
+      await tester.ensureVisible(find.widgetWithText(TpButton, '管理来源'));
+      await tester.tap(find.widgetWithText(TpButton, '管理来源'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MarketSourcesDialog), findsOneWidget);
+      await tester.tap(find.widgetWithText(TpButton, '关闭'));
+      await tester.pumpAndSettle();
+
+      // Open Diagnostics opens DiagnosticsDrawer.
+      await tester.ensureVisible(find.widgetWithText(TpButton, '打开诊断'));
+      await tester.tap(find.widgetWithText(TpButton, '打开诊断'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DiagnosticsDrawer), findsOneWidget);
     });
 
-    testWidgets('light theme builds the same page', (
+    testWidgets('light theme renders without exceptions', (
       WidgetTester tester,
     ) async {
       await _pump(
         tester,
-        _config(<PinItem>[_url('Price')]),
+        _config(<PinItem>[_url('Price', pinned: true)]),
         brightness: Brightness.light,
       );
-      expect(find.text('Price'), findsOneWidget);
+      expect(find.text('Price'), findsWidgets);
+      expect(tester.takeException(), isNull);
     });
   });
 
-  group('logs page', () {
-    testWidgets('logs', (WidgetTester tester) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[]),
-        location: AppRoutes.diagnostics,
+  group('keyboard shortcuts & focus guard', () {
+    testWidgets('Ctrl+1/2/3 switch routes and Delete does not fire while editing text',
+        (WidgetTester tester) async {
+      final TaskPinConfig config = _config(<PinItem>[_url('Price')]);
+      final _PumpHandle h = await _pump(tester, config);
+
+      // Focus search text field and press Delete: must NOT open confirm dialog.
+      final Finder search = find.descendant(
+        of: find.byType(TpTextField).first,
+        matching: find.byType(TextField),
       );
-      expect(find.text('暂无日志'), findsOneWidget);
+      await tester.tap(search);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pumpAndSettle();
+      expect(find.byType(TpConfirmDialog), findsNothing);
+      expect(config.items, hasLength(1));
+
+      // Ctrl+3 navigates to Settings.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(h.router.routeInformationProvider.value.uri.path, AppRoutes.settings);
+
+      // Ctrl+1 navigates back to Signals.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(h.router.routeInformationProvider.value.uri.path, AppRoutes.signals);
     });
   });
 
-  group('page frame', () {
-    testWidgets('the content column is centred, with a 24 px minimum margin', (
-      WidgetTester tester,
-    ) async {
-      // Narrower than the column: the margins are the page's, 24 a side.
-      await _pump(
-        tester,
-        _config(<PinItem>[_url('Price')]),
-        size: const Size(999, 800),
-      );
-      expect(tester.getTopLeft(find.text('任务栏预览  0 个插件')).dx, 24);
-
-      // Wider than the column: it centres, so the two margins match.
-      await _pump(
-        tester,
-        _config(<PinItem>[_url('Price')]),
-        size: const Size(1500, 800),
-      );
-      final double left = tester.getTopLeft(find.text('任务栏预览  0 个插件')).dx;
-      final double right =
-          1500 - tester.getTopRight(find.text('任务栏预览  0 个插件')).dx;
-      expect(left, greaterThan(200));
-      expect((left - (1500 - 1000) / 2).abs(), lessThan(1));
-      expect(right, greaterThan(left));
-    });
-
-    testWidgets('content is at most 1000 wide', (WidgetTester tester) async {
-      await _pump(
-        tester,
-        _config(<PinItem>[_url('Price')]),
-        size: const Size(2200, 900),
-      );
-      expect(
-        tester.getSize(find.ancestor(
-          of: find.text('任务栏预览  0 个插件'),
-          matching: find.byType(Column),
-        ).first).width,
-        1000,
-      );
-    });
-  });
-
-  group('narrow window', () {
+  group('narrow window & 1.5x textScale no-overflow', () {
     for (final String location in <String>[
       AppRoutes.signals,
       '/signals/0',
       '/signals/1',
       AppRoutes.settings,
     ]) {
-      testWidgets('$location lays out at 560 px without overflow', (
+      testWidgets('$location lays out at 560x800 without overflow', (
         WidgetTester tester,
       ) async {
         await _pump(
@@ -738,6 +770,25 @@ void main() {
           ]),
           size: const Size(560, 800),
           location: location,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final String location in <String>[AppRoutes.signals, AppRoutes.settings]) {
+      testWidgets('$location lays out at 1.5x text scale without overflow', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          _config(<PinItem>[
+            _url('Running', pinned: true),
+            _url('Stopped'),
+            _lua('Missing', path: r'C:\nowhere\missing.lua'),
+          ]),
+          size: const Size(1200, 760),
+          location: location,
+          textScale: 1.5,
         );
         expect(tester.takeException(), isNull);
       });

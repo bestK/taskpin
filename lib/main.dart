@@ -28,11 +28,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskpin_design/taskpin_design.dart';
 
 import 'app/manager_overrides.dart';
-import 'app/shell/app_shell.dart';
 import 'app/shell/routes.dart';
 import 'app/startup.dart';
 import 'app/windows/dialog_window.dart';
 import 'app/windows/popover_window.dart';
+import 'core/app/app_providers.dart';
 import 'core/app/single_instance.dart';
 import 'core/config/config_repository.dart';
 import 'core/config/config_schema.dart';
@@ -171,7 +171,7 @@ class TaskPinApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ThemeMode mode = ref.watch(appThemeModeProvider);
+    final ThemeMode mode = ref.watch(persistedThemeModeProvider);
     final bool dark = switch (mode) {
       ThemeMode.dark => true,
       ThemeMode.light => false,

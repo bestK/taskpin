@@ -1,13 +1,11 @@
-// The plugin market (docs/VISUAL_SPEC.md section 5.5).
-//
-// Header, a segmented filter plus search row, then a responsive card grid.
-// Each card shows a letter avatar, name, description, the bar preview (or the
-// script name), its source, and the install state.
+// The plugin market: compact developer cards, 1-click pin/configure/update,
+// read-only Lua source preview, and non-destructive refresh.
 //
 // Catalog fetching and installing live in `core/market/`; this file only
 // presents them.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:taskpin_design/taskpin_design.dart';
@@ -20,21 +18,19 @@ import '../../core/config/config_schema.dart';
 import '../../core/market/market_installer.dart';
 import '../../core/market/market_models.dart';
 import '../../core/scripts/script_files.dart';
-import '../signals/widgets/avatar.dart';
 import 'market_providers.dart';
 import 'sources_dialog.dart';
 
-/// Width of the search field.
-const double kMarketSearchWidth = 320;
+/// Width of the search field on wide viewports.
+const double kMarketSearchWidth = 280;
 
-/// Height of every market card. 16 padding + 40 avatar row + 12 + 36 bar +
-/// 12 + 32 footer + 16 padding. A card without a description is the same
-/// height as one with it.
-const double kMarketCardHeight = 164;
+/// Fixed height of every market card so rows stay aligned whether or not a
+/// script provides a description.
+const double kMarketCardHeight = 156;
 
 /// Grid breakpoints, in content width.
-const double kMarketThreeColumns = 1000;
-const double kMarketTwoColumns = 760;
+const double kMarketThreeColumns = 920;
+const double kMarketTwoColumns = 600;
 
 /// Which entries the grid shows.
 enum _Filter { all, installed, notInstalled }
@@ -48,22 +44,42 @@ class MarketPage extends ConsumerStatefulWidget {
 }
 
 class _MarketPageState extends ConsumerState<MarketPage> {
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   String _query = '';
   _Filter _filter = _Filter.all;
 
   @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _refresh() => ref.invalidate(marketCatalogProvider);
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
+  }
+
+  @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
+    final TaskPinTheme theme = TaskPinTheme.of(context);
     final AsyncValue<MarketCatalog> async = ref.watch(marketCatalogProvider);
-    // Hide the previous list while a refresh is running.
-    final MarketCatalog? catalog = async.isLoading ? null : async.valueOrNull;
+    // Non-destructive refresh: keep existing catalog cards visible while a
+    // reload is in flight.
+    final MarketCatalog? catalog = async.valueOrNull;
+    final bool refreshing = async.isLoading;
     final bool viaProxy = catalog?.inChina ?? false;
     final TaskPinConfig config = ref.watch(configProvider);
     final String baseDir = _baseDir();
     final String scriptsDir = _scriptsDir();
 
     final List<MarketScript> all = <MarketScript>[
-      for (final MarketSourceCatalog s in catalog?.sources ?? const <MarketSourceCatalog>[])
+      for (final MarketSourceCatalog s
+          in catalog?.sources ?? const <MarketSourceCatalog>[])
         ...s.scripts,
     ];
     final ScriptInstallState Function(MarketScript) stateOf =
@@ -78,60 +94,93 @@ class _MarketPageState extends ConsumerState<MarketPage> {
     final int installedCount = all.where(isInstalled).length;
     final int total = all.length;
 
-    return AppPage(
-      title: l10n.marketTitle,
-      stage: const TpStageBackdrop(),
-      subtitle: catalog == null
-          ? null
-          : Text(
-              l10n.marketSubtitle(
-                total,
-                installedCount,
-                (catalog.sources.map((MarketSourceCatalog s) => s.repo))
-                    .join(l10n.marketSourceSeparator),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): () =>
+            _searchFocus.requestFocus(),
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): _refresh,
+        const SingleActivator(LogicalKeyboardKey.f5): _refresh,
+      },
+      child: AppPage(
+        title: l10n.marketTitle,
+        subtitle: catalog == null
+            ? null
+            : Wrap(
+                spacing: TpSpacing.s12,
+                runSpacing: TpSpacing.s4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text(
+                    l10n.marketSubtitle(
+                      total,
+                      installedCount,
+                      catalog.sources
+                          .map((MarketSourceCatalog s) => s.repo)
+                          .join(l10n.marketSourceSeparator),
+                    ),
+                    style: TpTypography.caption
+                        .toTextStyle(tabular: true)
+                        .copyWith(color: theme.text.secondary),
+                  ),
+                  if (viaProxy)
+                    Text(
+                      l10n.marketViaProxy,
+                      style: TpTypography.caption
+                          .toTextStyle()
+                          .copyWith(color: theme.accent.text),
+                    ),
+                ],
               ),
-              style: TpTypography.body
-                  .toTextStyle(tabular: true)
-                  .copyWith(color: TaskPinTheme.of(context).text.secondary),
-            ),
-      actions: <Widget>[
-        TpButton(
-          label: l10n.marketManageSources,
-          icon: TpIcons.externalLink,
-          onPressed: () => showMarketSourcesDialog(context),
-        ),
-        TpButton(
-          label: l10n.marketRefresh,
-          icon: TpIcons.refresh,
-          variant: TpButtonVariant.icon,
-          onPressed: _refresh,
-        ),
-      ],
-      children: <Widget>[
-        _FilterRow(
-          filter: _filter,
-          total: total,
-          installed: installedCount,
-          onFilter: (_Filter f) => setState(() => _filter = f),
-          onQuery: (String v) => setState(() => _query = v),
-        ),
-        if (viaProxy)
-          Padding(
-            padding: const EdgeInsets.only(top: TpSpacing.s8),
-            child: Text(
-              l10n.marketViaProxy,
-              style: TpTypography.caption
-                  .toTextStyle()
-                  .copyWith(color: TaskPinTheme.of(context).text.secondary),
-            ),
+        actions: <Widget>[
+          TpButton(
+            label: l10n.marketManageSources,
+            icon: TpIcons.externalLink,
+            compact: true,
+            onPressed: () => showMarketSourcesDialog(context),
           ),
-        const SizedBox(height: TpSpacing.s16),
-        ..._body(context, l10n, async, catalog, all, stateOf, baseDir),
-      ],
+          if (refreshing && catalog != null)
+            SizedBox(
+              width: TpControlSize.iconButtonCompact,
+              height: TpControlSize.iconButtonCompact,
+              child: Center(
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: theme.accent.fill,
+                  ),
+                ),
+              ),
+            )
+          else
+            TpButton(
+              label: l10n.marketRefresh,
+              icon: TpIcons.refresh,
+              variant: TpButtonVariant.icon,
+              compact: true,
+              enabled: !refreshing,
+              onPressed: _refresh,
+            ),
+        ],
+        children: <Widget>[
+          _FilterRow(
+            filter: _filter,
+            total: total,
+            installed: installedCount,
+            query: _query,
+            searchController: _searchController,
+            searchFocus: _searchFocus,
+            onFilter: (_Filter f) => setState(() => _filter = f),
+            onQuery: (String v) => setState(() => _query = v),
+            onClear: _clearSearch,
+          ),
+          const SizedBox(height: TpSpacing.s12),
+          ..._body(context, l10n, async, catalog, all, stateOf, config),
+        ],
+      ),
     );
   }
-
-  void _refresh() => ref.invalidate(marketCatalogProvider);
 
   List<Widget> _body(
     BuildContext context,
@@ -140,7 +189,7 @@ class _MarketPageState extends ConsumerState<MarketPage> {
     MarketCatalog? catalog,
     List<MarketScript> all,
     ScriptInstallState Function(MarketScript) stateOf,
-    String baseDir,
+    TaskPinConfig config,
   ) {
     if (catalog == null) {
       final Object? error = async.error;
@@ -153,10 +202,10 @@ class _MarketPageState extends ConsumerState<MarketPage> {
           padding: const EdgeInsets.symmetric(vertical: 64),
           child: Center(
             child: SizedBox(
-              width: 32,
-              height: 32,
+              width: 28,
+              height: 28,
               child: CircularProgressIndicator(
-                strokeWidth: 3,
+                strokeWidth: 2.5,
                 color: theme.accent.fill,
               ),
             ),
@@ -215,6 +264,7 @@ class _MarketPageState extends ConsumerState<MarketPage> {
                   script: script,
                   installing: installing.contains(marketScriptKey(script)),
                   state: stateOf(script),
+                  config: config,
                 ),
             ],
           );
@@ -229,7 +279,7 @@ class _MarketPageState extends ConsumerState<MarketPage> {
         title: l10n.marketLoadFailed,
         message: message,
         actions: <Widget>[
-          TpButton(label: l10n.marketRetry, onPressed: _refresh),
+          TpButton(label: l10n.marketRetry, compact: true, onPressed: _refresh),
         ],
       );
 
@@ -259,25 +309,35 @@ class _MarketPageState extends ConsumerState<MarketPage> {
   }
 }
 
-/// Segmented filter on the left, search on the right.
+/// Compact single-row filter + search bar.
 class _FilterRow extends StatelessWidget {
   const _FilterRow({
     required this.filter,
     required this.total,
     required this.installed,
+    required this.query,
+    required this.searchController,
+    required this.searchFocus,
     required this.onFilter,
     required this.onQuery,
+    required this.onClear,
   });
 
   final _Filter filter;
   final int total;
   final int installed;
+  final String query;
+  final TextEditingController searchController;
+  final FocusNode searchFocus;
   final ValueChanged<_Filter> onFilter;
   final ValueChanged<String> onQuery;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
+    final TaskPinTheme theme = TaskPinTheme.of(context);
+
     final Widget segments = TpSegmentedControl<_Filter>(
       value: filter,
       onChanged: onFilter,
@@ -296,16 +356,32 @@ class _FilterRow extends StatelessWidget {
         ),
       ],
     );
+
     final Widget search = TpTextField(
+      controller: searchController,
+      focusNode: searchFocus,
       hint: l10n.marketSearchHint,
-      leading: Icon(TpIcons.search, size: 16),
+      leading: Icon(TpIcons.search, size: 15),
+      trailing: query.isNotEmpty
+          ? TpButton(
+              label: l10n.marketClose,
+              icon: TpIcons.close,
+              variant: TpButtonVariant.icon,
+              compact: true,
+              onPressed: onClear,
+            )
+          : Text(
+              l10n.projectsSearchShortcut,
+              style: TpTypography.mono
+                  .toTextStyle()
+                  .copyWith(fontSize: 11, color: theme.text.tertiary),
+            ),
       onChanged: onQuery,
     );
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        // Narrow: stack the search under the filter instead of overflowing.
-        if (constraints.maxWidth < 720) {
+        if (constraints.maxWidth < 680) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -327,7 +403,7 @@ class _FilterRow extends StatelessWidget {
   }
 }
 
-/// A fixed-column grid, 16 apart.
+/// Fixed-column card grid, 12 px apart.
 class _MarketGrid extends StatelessWidget {
   const _MarketGrid({required this.columns, required this.children});
 
@@ -341,14 +417,12 @@ class _MarketGrid extends StatelessWidget {
       final List<Widget> row = <Widget>[];
       for (int c = 0; c < columns; c++) {
         final int k = i + c;
-        if (c > 0) row.add(const SizedBox(width: TpSpacing.s16));
+        if (c > 0) row.add(const SizedBox(width: TpSpacing.s12));
         row.add(Expanded(
           child: k < children.length ? children[k] : const SizedBox.shrink(),
         ));
       }
-      if (i > 0) rows.add(const SizedBox(height: TpSpacing.s16));
-      // IntrinsicHeight gives the row a bounded height inside the page's
-      // scroll view, so CrossAxisAlignment.stretch can equalise card heights.
+      if (i > 0) rows.add(const SizedBox(height: TpSpacing.s12));
       rows.add(IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -363,19 +437,20 @@ class _MarketGrid extends StatelessWidget {
   }
 }
 
+/// Sleek hairline developer card for one market script.
 class _MarketCard extends ConsumerWidget {
   const _MarketCard({
     super.key,
     required this.script,
     required this.installing,
     required this.state,
+    required this.config,
   });
 
   final MarketScript script;
   final bool installing;
-
-  /// Where this script is on disk and which item, if any, references it.
   final ScriptInstallState state;
+  final TaskPinConfig config;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -383,109 +458,210 @@ class _MarketCard extends ConsumerWidget {
     final TaskPinTheme theme = TaskPinTheme.of(context);
     final bool installed = state.installed;
     final int itemIndex = state.itemIndex;
+    final bool hasItem = itemIndex >= 0 && itemIndex < config.items.length;
+    final bool isPinned = hasItem && config.items[itemIndex].pinned;
     final FolderOpener? openFolder = ref.watch(scriptFolderOpenerProvider);
     final String name = script.name.isEmpty ? script.file : script.name;
+    final bool hasDesc = script.description.isNotEmpty;
     final String description =
-        script.description.isEmpty ? l10n.marketNoDescription : script.description;
+        hasDesc ? script.description : l10n.marketNoDescription;
 
-    final Widget trailing;
-    if (installing) {
-      trailing = SizedBox(
-        width: 20,
-        height: 20,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: theme.accent.fill,
-        ),
-      );
-    } else if (installed) {
-      final VoidCallback? open = itemIndex >= 0
-          ? () => context.go(AppRoutes.signal(itemIndex))
-          : openFolder == null
-              ? null
-              : () => _openFolder(ref, openFolder);
-      trailing = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(
-            l10n.marketInstalled,
-            style: TpTypography.caption.toTextStyle().copyWith(
-                  color: theme.status.success,
-                ),
-          ),
-          if (open != null) ...<Widget>[
-            const SizedBox(width: TpSpacing.s8),
-            TpButton(label: l10n.actionOpen, onPressed: open),
-          ],
-        ],
-      );
-    } else {
-      trailing = TpButton(
-        label: l10n.marketInstall,
-        variant: TpButtonVariant.primary,
-        onPressed: () => _install(context, ref),
-      );
-    }
+    final String metaBadge = <String>[
+      if (script.author.isNotEmpty) script.author,
+      if (script.version.isNotEmpty)
+        script.version.startsWith('v') ? script.version : 'v${script.version}',
+    ].join(' ');
+
+    final VoidCallback? configureAction = hasItem
+        ? () => context.go(AppRoutes.signal(itemIndex))
+        : (openFolder == null ? null : () => _openFolder(ref, openFolder));
 
     return SizedBox(
       height: kMarketCardHeight,
       child: TpSurface(
         level: TpSurfaceLevel.card,
         radius: TpRadius.card,
-        padding: const EdgeInsets.all(TpSpacing.s16),
+        padding: const EdgeInsets.all(TpSpacing.s12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                TpAvatar(name: name),
-                const SizedBox(width: TpSpacing.s12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TpTypography.bodyStrong
-                            .toTextStyle()
-                            .copyWith(color: theme.text.primary),
-                      ),
-                      Text(
-                        description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TpTypography.caption
-                            .toTextStyle()
-                            .copyWith(color: theme.text.secondary),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: TpSpacing.s12),
-            _MarketBar(label: l10n.marketBarLabel, value: script.file),
-            const SizedBox(height: TpSpacing.s12),
+            // Header: Name + author/version badge + Installed check.
             Row(
               children: <Widget>[
                 Expanded(
                   child: Text(
-                    script.sourceRepo.isEmpty ? l10n.marketTitle : script.sourceRepo,
+                    name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TpTypography.caption
+                    style: TpTypography.bodyStrong
                         .toTextStyle()
-                        .copyWith(color: theme.text.tertiary),
+                        .copyWith(color: theme.text.primary),
                   ),
                 ),
-                const SizedBox(width: TpSpacing.s8),
-                trailing,
+                if (metaBadge.isNotEmpty) ...<Widget>[
+                  const SizedBox(width: TpSpacing.s6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 110),
+                    child: Text(
+                      metaBadge,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TpTypography.mono.toTextStyle().copyWith(
+                            fontSize: 11,
+                            color: theme.text.tertiary,
+                          ),
+                    ),
+                  ),
+                ],
+                if (installed) ...<Widget>[
+                  const SizedBox(width: TpSpacing.s6),
+                  Icon(TpIcons.check, size: 13, color: theme.status.success),
+                  const SizedBox(width: TpSpacing.s2),
+                  Text(
+                    l10n.marketInstalled,
+                    style: TpTypography.caption.toTextStyle().copyWith(
+                          color: theme.status.success,
+                        ),
+                  ),
+                ],
               ],
+            ),
+            const SizedBox(height: TpSpacing.s6),
+            // Body: 2-line description + mono filename & source repo.
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TpTypography.caption.toTextStyle().copyWith(
+                            color: hasDesc
+                                ? theme.text.secondary
+                                : theme.text.tertiary,
+                          ),
+                    ),
+                  ),
+                  const SizedBox(height: TpSpacing.s4),
+                  Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(
+                          script.file,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TpTypography.mono.toTextStyle().copyWith(
+                                fontSize: 12,
+                                color: theme.text.secondary,
+                              ),
+                        ),
+                      ),
+                      if (script.sourceRepo.isNotEmpty) ...<Widget>[
+                        Text(
+                          ' · ',
+                          style: TpTypography.caption
+                              .toTextStyle()
+                              .copyWith(color: theme.text.tertiary),
+                        ),
+                        Flexible(
+                          child: Text(
+                            script.sourceRepo,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TpTypography.caption
+                                .toTextStyle()
+                                .copyWith(color: theme.text.tertiary),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: TpSpacing.s8),
+            // Action footer.
+            SizedBox(
+              height: TpControlSize.controlCompact,
+              child: installing
+                  ? Align(
+                      alignment: Alignment.centerRight,
+                      child: SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: theme.accent.fill,
+                        ),
+                      ),
+                    )
+                  : installed
+                      ? Row(
+                          children: <Widget>[
+                            if (hasItem)
+                              TpTooltip(
+                                message: l10n.projectPinToTaskbar,
+                                child: TpSwitch(
+                                  value: isPinned,
+                                  onChanged: (_) =>
+                                      _togglePin(context, ref, itemIndex),
+                                ),
+                              ),
+                            const Spacer(),
+                            TpButton(
+                              label: l10n.marketViewCode,
+                              icon: TpIcons.code,
+                              variant: TpButtonVariant.icon,
+                              compact: true,
+                              onPressed: () => _showCodePreview(
+                                context,
+                                ref,
+                                installed: true,
+                              ),
+                            ),
+                            TpButton(
+                              label: l10n.marketUpdate,
+                              icon: TpIcons.refresh,
+                              variant: TpButtonVariant.icon,
+                              compact: true,
+                              onPressed: () =>
+                                  _install(context, ref, isUpdate: true),
+                            ),
+                            if (configureAction != null) ...<Widget>[
+                              const SizedBox(width: TpSpacing.s4),
+                              TpButton(
+                                label: l10n.marketConfigure,
+                                compact: true,
+                                onPressed: configureAction,
+                              ),
+                            ],
+                          ],
+                        )
+                      : Row(
+                          children: <Widget>[
+                            TpButton(
+                              label: l10n.marketViewCode,
+                              icon: TpIcons.code,
+                              variant: TpButtonVariant.icon,
+                              compact: true,
+                              onPressed: () => _showCodePreview(
+                                context,
+                                ref,
+                                installed: false,
+                              ),
+                            ),
+                            const Spacer(),
+                            TpButton(
+                              label: l10n.marketInstall,
+                              variant: TpButtonVariant.primary,
+                              compact: true,
+                              onPressed: () =>
+                                  _install(context, ref, isUpdate: false),
+                            ),
+                          ],
+                        ),
             ),
           ],
         ),
@@ -498,13 +674,80 @@ class _MarketCard extends ConsumerWidget {
     opener(dir).catchError((Object _) {});
   }
 
-  Future<void> _install(BuildContext context, WidgetRef ref) async {
+  void _togglePin(BuildContext context, WidgetRef ref, int index) {
+    final TaskPinConfig live = ref.read(configProvider);
+    if (index < 0 || index >= live.items.length) return;
+    final bool currentlyPinned = live.items[index].pinned;
+    if (!currentlyPinned) {
+      final int pinnedCount =
+          live.items.where((PinItem i) => i.pinned).length;
+      if (pinnedCount >= ConfigLimits.maxBars) {
+        TpToastHost.show(
+          context,
+          TpToast(
+            message: context.l10n.taskbarCapReached(ConfigLimits.maxBars),
+            kind: TpStateKind.caution,
+          ),
+        );
+        return;
+      }
+    }
+    ref.read(configProvider.notifier).togglePinned(index);
+  }
+
+  Future<void> _showCodePreview(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool installed,
+  }) async {
+    final bool? shouldInstall = await showDialog<bool>(
+      context: context,
+      barrierColor: TaskPinTheme.of(context).smoke,
+      builder: (BuildContext ctx) => _ScriptCodeDialog(
+        script: script,
+        installed: installed,
+      ),
+    );
+    if (shouldInstall == true && context.mounted) {
+      await _install(context, ref, isUpdate: installed);
+    }
+  }
+
+  Future<void> _install(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool isUpdate,
+  }) async {
     final AppLocalizations l10n = context.l10n;
+    final String displayName = script.name.isEmpty ? script.file : script.name;
     final InstallResult result =
         await ref.read(marketInstallProvider.notifier).install(script);
     if (!context.mounted) return;
-    final TpToast? toast = switch (result.outcome) {
-      InstallOutcome.installed || InstallOutcome.updated => null,
+    final TpToast toast = switch (result.outcome) {
+      InstallOutcome.installed => TpToast(
+          message: l10n.marketInstalledToast(displayName),
+          kind: TpStateKind.success,
+          actionLabel: result.itemIndex >= 0 ? l10n.marketPinNow : null,
+          onAction: result.itemIndex >= 0
+              ? () {
+                  if (!context.mounted) return;
+                  final TaskPinConfig live = ref.read(configProvider);
+                  if (result.itemIndex < 0 ||
+                      result.itemIndex >= live.items.length) {
+                    return;
+                  }
+                  if (!live.items[result.itemIndex].pinned) {
+                    _togglePin(context, ref, result.itemIndex);
+                  }
+                }
+              : null,
+        ),
+      InstallOutcome.updated => TpToast(
+          message: isUpdate
+              ? l10n.marketUpdated
+              : l10n.marketInstalledToast(displayName),
+          kind: TpStateKind.success,
+        ),
       InstallOutcome.itemLimitReached => TpToast(
           message: l10n.marketItemLimit,
           kind: TpStateKind.caution,
@@ -518,50 +761,167 @@ class _MarketCard extends ConsumerWidget {
           kind: TpStateKind.critical,
         ),
     };
-    if (toast != null) TpToastHost.show(context, toast);
+    TpToastHost.show(context, toast);
   }
 }
 
-/// The 36-high dark strip: label on the left, value on the right.
-class _MarketBar extends StatelessWidget {
-  const _MarketBar({required this.label, required this.value});
+/// Read-only monospace Lua script viewer modal.
+class _ScriptCodeDialog extends ConsumerWidget {
+  const _ScriptCodeDialog({
+    required this.script,
+    required this.installed,
+  });
 
-  final String label;
-  final String value;
+  final MarketScript script;
+  final bool installed;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = context.l10n;
     final TaskPinTheme theme = TaskPinTheme.of(context);
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: TpSpacing.s12),
-      decoration: BoxDecoration(
-        color: theme.taskbar,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        children: <Widget>[
-          Text(
-            label,
-            style: TpTypography.caption
-                .toTextStyle()
-                .copyWith(color: theme.taskbarLabel),
+    final AsyncValue<String> sourceAsync =
+        ref.watch(marketScriptSourceProvider(script));
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.all(TpSpacing.s24),
+      shape: const RoundedRectangleBorder(borderRadius: TpRadius.overlay),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 520),
+        child: Container(
+          decoration: BoxDecoration(
+            color: theme.bg.flyout,
+            borderRadius: TpRadius.overlay,
+            border: Border.all(color: theme.stroke.card),
+            boxShadow: theme.shadowDialog,
           ),
-          const SizedBox(width: TpSpacing.s12),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TpTypography.mono
-                    .toTextStyle(tabular: true)
-                    .copyWith(color: theme.taskbarMuted),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  TpSpacing.s20,
+                  TpSpacing.s12,
+                  TpSpacing.s12,
+                  TpSpacing.s12,
+                ),
+                child: Row(
+                  children: <Widget>[
+                    TpText(
+                      l10n.marketCodePreviewTitle,
+                      style: TpTypography.subtitle,
+                    ),
+                    const SizedBox(width: TpSpacing.s12),
+                    Expanded(
+                      child: Text(
+                        script.file,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TpTypography.mono
+                            .toTextStyle()
+                            .copyWith(color: theme.text.secondary),
+                      ),
+                    ),
+                    TpButton(
+                      label: l10n.marketClose,
+                      icon: TpIcons.close,
+                      variant: TpButtonVariant.icon,
+                      compact: true,
+                      onPressed: () => Navigator.of(context).pop(false),
+                    ),
+                  ],
+                ),
               ),
-            ),
+              const TpDivider(),
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.all(TpSpacing.s16),
+                  child: sourceAsync.when(
+                    loading: () => Center(
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: theme.accent.fill,
+                        ),
+                      ),
+                    ),
+                    error: (Object err, StackTrace _) => TpInfoBar(
+                      kind: TpStateKind.critical,
+                      title: l10n.marketDownloadScriptFailed,
+                      message: '$err',
+                      actions: <Widget>[
+                        TpButton(
+                          label: l10n.marketRetry,
+                          compact: true,
+                          onPressed: () =>
+                              ref.invalidate(marketScriptSourceProvider(script)),
+                        ),
+                      ],
+                    ),
+                    data: (String code) => TpSurface(
+                      level: TpSurfaceLevel.inset,
+                      radius: TpRadius.control,
+                      padding: const EdgeInsets.all(TpSpacing.s12),
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          code,
+                          style: TpTypography.mono
+                              .toTextStyle()
+                              .copyWith(color: theme.text.primary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Container(
+                color: theme.bg.cardSecondary,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TpSpacing.s16,
+                  vertical: TpSpacing.s12,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: <Widget>[
+                    if (sourceAsync.hasValue) ...<Widget>[
+                      TpButton(
+                        label: l10n.projectCopy,
+                        icon: TpIcons.copy,
+                        compact: true,
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: sourceAsync.value!),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: TpSpacing.s8),
+                    ],
+                    if (!installed) ...<Widget>[
+                      TpButton(
+                        label: l10n.marketInstall,
+                        variant: TpButtonVariant.primary,
+                        compact: true,
+                        onPressed: () => Navigator.of(context).pop(true),
+                      ),
+                      const SizedBox(width: TpSpacing.s8),
+                    ],
+                    TpButton(
+                      label: l10n.marketClose,
+                      compact: true,
+                      onPressed: () => Navigator.of(context).pop(false),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

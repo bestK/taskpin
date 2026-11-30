@@ -1,9 +1,7 @@
-// "Open the script" — the detail page's card and the list row's menu entry.
+// "Open the script" helpers and compact split-button control.
 //
-// Two actions, because they answer different questions: the default app is one
-// click and no setup; the editor list is for someone who is going to change the
-// script and wants their own tool. See `core/script/script_editor.dart` for how
-// the list is found.
+// Two actions: the default app (one click, no setup) and the detected editor
+// list (VS Code, Cursor, Notepad++, Sublime, Notepad).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,7 +10,64 @@ import 'package:taskpin_design/taskpin_design.dart';
 import '../../../app/l10n.dart';
 import '../../../core/script/script_editor.dart';
 
-/// The detail page's card: the script path, then Open and Open with.
+/// Compact split button: 1-click opens the script in the OS default app,
+/// and the adjacent chevron opens the detected editors menu.
+class ScriptOpenSplitButton extends ConsumerWidget {
+  const ScriptOpenSplitButton({
+    super.key,
+    required this.path,
+    this.compact = true,
+    this.showLabel = true,
+  });
+
+  /// Absolute path to the script. Empty disables both actions.
+  final String path;
+  final bool compact;
+  final bool showLabel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = context.l10n;
+    final List<ScriptEditor> editors =
+        ref.watch(scriptEditorsProvider).valueOrNull ?? const <ScriptEditor>[];
+    final bool hasPath = path.trim().isNotEmpty;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        TpButton(
+          label: showLabel ? l10n.actionOpen : l10n.detailScriptOpen,
+          icon: TpIcons.externalLink,
+          variant: showLabel ? TpButtonVariant.standard : TpButtonVariant.icon,
+          compact: compact,
+          enabled: hasPath,
+          onPressed: () => openScriptWithDefaultApp(context, path.trim()),
+        ),
+        const SizedBox(width: TpSpacing.s4),
+        Builder(
+          builder: (BuildContext ctx) => TpButton(
+            label: l10n.detailOpenWith,
+            icon: TpIcons.chevronDown,
+            variant: TpButtonVariant.icon,
+            compact: compact,
+            enabled: hasPath,
+            onPressed: () {
+              final RenderBox box = ctx.findRenderObject()! as RenderBox;
+              pickScriptEditor(
+                context,
+                path.trim(),
+                box.localToGlobal(Offset(0, box.size.height)),
+                editors,
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Legacy settings-card wrapper kept for compatibility.
 class ScriptOpenCard extends ConsumerWidget {
   const ScriptOpenCard({super.key, required this.path});
 
@@ -28,13 +83,13 @@ class ScriptOpenCard extends ConsumerWidget {
 
     return TpSettingsCard(
       title: l10n.detailScriptOpen,
-      description: hasPath ? path : l10n.detailScriptFileDesc,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           TpButton(
             label: l10n.actionOpen,
             icon: TpIcons.externalLink,
+            compact: true,
             enabled: hasPath,
             onPressed: () => openScriptWithDefaultApp(context, path),
           ),
@@ -43,6 +98,7 @@ class ScriptOpenCard extends ConsumerWidget {
             builder: (BuildContext ctx) => TpButton(
               label: l10n.detailOpenWith,
               icon: TpIcons.chevronDown,
+              compact: true,
               enabled: hasPath,
               onPressed: () {
                 final RenderBox box = ctx.findRenderObject()! as RenderBox;
@@ -80,9 +136,6 @@ Future<void> openScriptWithDefaultApp(
 }
 
 /// Show the detected editors at [position] and open [path] in the chosen one.
-///
-/// A menu rather than a submenu of the row menu: the list is discovered at
-/// runtime, can be empty, and is worth showing with the executable's name.
 Future<void> pickScriptEditor(
   BuildContext context,
   String path,
@@ -115,7 +168,7 @@ Future<void> pickScriptEditor(
     shadowColor: theme.shadowFlyout.first.color,
     elevation: 8,
     shape: RoundedRectangleBorder(
-      borderRadius: TpRadius.card,
+      borderRadius: TpRadius.overlay,
       side: BorderSide(color: theme.stroke.card),
     ),
     items: <PopupMenuEntry<ScriptEditor>>[

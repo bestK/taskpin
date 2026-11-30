@@ -1,18 +1,27 @@
-// The stage strip: the pinned plugins, lifted onto a raised slab.
+// Authentic 1:1 Hero Taskbar Stage.
 //
-// This is the product's one signature object. The real taskbar is a row of
-// small native windows; here it is drawn at reading size on a #111113 slab so
-// the user can see what is on it, what it says, and drag the order.
-//
-// It is chrome inside the manager window, so it reads theme tokens rather
-// than the frozen bar palette.
+// Renders pinned strips at exact Windows 11 taskbar height (48 px, 1:1 scale),
+// honoring per-item `bar_bg_color`, `bar_width`, and `TpBarState` bottom status
+// indicators against an independently toggleable Dark / Light Windows taskbar
+// backdrop (`taskbarBackdropBrightnessProvider`).
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskpin_design/taskpin_design.dart';
 
 import '../../../app/l10n.dart';
+import '../../../core/app/app_providers.dart';
+import '../../../core/config/config_schema.dart';
 
-/// One segment in the stage strip.
+/// Authentic Windows 11 taskbar strip height.
+const double kStageSegmentHeight = 48;
+
+/// Maximum width of an auto-sized preview segment on the horizontal track.
+const double kTaskbarSegmentMaxWidth = 320;
+
+/// One segment in the 1:1 Hero Taskbar Stage.
 class TaskbarPreviewSegment {
   const TaskbarPreviewSegment({
     required this.key,
@@ -20,36 +29,184 @@ class TaskbarPreviewSegment {
     required this.label,
     required this.content,
     required this.onTap,
+    this.state = TpBarState.running,
+    this.backgroundOverride,
+    this.width,
+    this.selected = false,
   });
 
   /// Stable key: the item index.
   final int key;
 
-  /// Item index, used as the reorder payload.
+  /// Item index in `config.items`.
   final int index;
 
-  /// Text shown when there is no output yet.
+  /// Fallback label shown before the first run produces spans.
   final String label;
 
-  /// Latest output. Empty renders [label] instead.
+  /// Latest output spans.
   final TpBarContent content;
+
+  /// Operational bar state (running / loading / stale / error).
+  final TpBarState state;
+
+  /// Per-item or global background override (null follows the simulated taskbar).
+  final Color? backgroundOverride;
+
+  /// Fixed width when `bar_width > 0`; null sizes to content.
+  final double? width;
+
+  /// True when this item is active in the workbench inspector.
+  final bool selected;
 
   final VoidCallback onTap;
 }
 
-/// Height of one segment on the slab.
-const double kStageSegmentHeight = 68;
+/// Anchored Hero Taskbar Stage: slim status/backdrop header + 1:1 taskbar bar.
+class HeroTaskbarStage extends ConsumerWidget {
+  const HeroTaskbarStage({
+    super.key,
+    required this.segments,
+    required this.onReorder,
+    this.emptyHint,
+  });
 
-/// Widest a single segment may draw.
-const double kTaskbarSegmentMaxWidth = 320;
+  final List<TaskbarPreviewSegment> segments;
+  final void Function(int oldIndex, int newIndex) onReorder;
+  final String? emptyHint;
 
-/// The slab: segments on the left, the tray clock on the right.
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = context.l10n;
+    final TaskPinTheme theme = TaskPinTheme.of(context);
+    final Brightness backdrop = ref.watch(taskbarBackdropBrightnessProvider);
+    final bool atCap = segments.length >= ConfigLimits.maxBars;
+
+    return Container(
+      color: theme.bg.cardSecondary,
+      padding: const EdgeInsets.fromLTRB(
+        TpSpacing.s16,
+        TpSpacing.s8,
+        TpSpacing.s16,
+        TpSpacing.s12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Text(
+                l10n.taskbarPinnedCount(segments.length, ConfigLimits.maxBars),
+                style: TpTypography.caption.toTextStyle(tabular: true).copyWith(
+                      color:
+                          atCap ? theme.status.caution : theme.text.secondary,
+                      fontWeight: atCap ? FontWeight.w600 : FontWeight.w400,
+                    ),
+              ),
+              const Spacer(),
+              _BackdropToggle(
+                brightness: backdrop,
+                onChanged: (Brightness next) {
+                  ref.read(taskbarBackdropBrightnessProvider.notifier).state =
+                      next;
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: TpSpacing.s6),
+          TaskbarStageStrip(
+            segments: segments,
+            onReorder: onReorder,
+            emptyHint: emptyHint,
+            backdropBrightness: backdrop,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact `[Dark | Light]` segmented toggle for the simulated Windows taskbar.
+class _BackdropToggle extends StatelessWidget {
+  const _BackdropToggle({
+    required this.brightness,
+    required this.onChanged,
+  });
+
+  final Brightness brightness;
+  final ValueChanged<Brightness> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppLocalizations l10n = context.l10n;
+    final TaskPinTheme theme = TaskPinTheme.of(context);
+
+    Widget pill(Brightness value, IconData icon, String label) {
+      final bool active = brightness == value;
+      return TpFocusRing(
+        radius: TpRadius.segment,
+        onTap: () => onChanged(value),
+        child: Container(
+          height: 22,
+          padding: const EdgeInsets.symmetric(horizontal: TpSpacing.s8),
+          decoration: BoxDecoration(
+            color: active ? theme.bg.card : Colors.transparent,
+            borderRadius: TpRadius.segment,
+            border: Border.all(
+              color: active ? theme.stroke.card : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                icon,
+                size: 12,
+                color: active ? theme.text.primary : theme.text.tertiary,
+              ),
+              const SizedBox(width: TpSpacing.s4),
+              Text(
+                label,
+                style: TpTypography.caption.toTextStyle().copyWith(
+                      color:
+                          active ? theme.text.primary : theme.text.secondary,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(TpSpacing.s2),
+      decoration: BoxDecoration(
+        color: theme.bg.window,
+        borderRadius: TpRadius.control,
+        border: Border.all(color: theme.stroke.divider),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          pill(Brightness.dark, TpIcons.darkMode, l10n.taskbarDark),
+          pill(Brightness.light, TpIcons.lightMode, l10n.taskbarLight),
+        ],
+      ),
+    );
+  }
+}
+
+/// The 1:1 simulated Windows taskbar bar: scrollable segments left, live tray
+/// clock right.
 class TaskbarStageStrip extends StatelessWidget {
   const TaskbarStageStrip({
     super.key,
     required this.segments,
     required this.onReorder,
     this.emptyHint,
+    this.backdropBrightness = Brightness.dark,
   });
 
   final List<TaskbarPreviewSegment> segments;
@@ -60,203 +217,344 @@ class TaskbarStageStrip extends StatelessWidget {
   /// Shown when nothing is pinned.
   final String? emptyHint;
 
+  /// Simulated Windows taskbar theme (independent of manager app theme).
+  final Brightness backdropBrightness;
+
   @override
   Widget build(BuildContext context) {
     final TaskPinTheme theme = TaskPinTheme.of(context);
+    final TpTaskbarSurfaceColors palette =
+        theme.taskbarSurface(backdropBrightness);
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      height: kStageSegmentHeight,
       decoration: BoxDecoration(
-        color: theme.stageSlab,
+        color: palette.surface,
         borderRadius: TpRadius.slab,
-        boxShadow: theme.slabShadow,
-        border: Border.all(color: theme.stroke.card),
+        border: Border.all(color: palette.segmentBorder),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Row(
         children: <Widget>[
-          if (segments.isEmpty)
-            Expanded(
-              child: SizedBox(
-                height: kStageSegmentHeight,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: TpSpacing.s8),
-                    child: Text(
-                      emptyHint ?? '',
-                      style: TpTypography.body.toTextStyle().copyWith(
-                            color: theme.taskbarLabel,
-                          ),
-                    ),
-                  ),
-                ),
-              ),
-            )
-          else
-            Flexible(
-              child: Row(
-                children: <Widget>[
-                  for (int i = 0; i < segments.length; i++) ...<Widget>[
-                    if (i > 0) const SizedBox(width: 10),
-                    Flexible(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: kTaskbarSegmentMaxWidth,
-                        ),
-                        child: _StageSegment(
-                          segment: segments[i],
-                          position: i,
-                          onReorder: onReorder,
-                        ),
+          Expanded(
+            child: segments.isEmpty
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TpSpacing.s12,
+                      ),
+                      child: Text(
+                        emptyHint ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TpTypography.caption
+                            .toTextStyle()
+                            .copyWith(color: palette.defaultLabel),
                       ),
                     ),
-                  ],
-                ],
-              ),
-            ),
-          const SizedBox(width: TpSpacing.s16),
-          const _TrayClock(),
+                  )
+                : SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TpSpacing.s4,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        for (int i = 0; i < segments.length; i++) ...<Widget>[
+                          if (i > 0)
+                            Center(
+                              child: Container(
+                                width: 1,
+                                height: 20,
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: TpSpacing.s2,
+                                ),
+                                color: palette.divider,
+                              ),
+                            ),
+                          _StageSegment(
+                            segment: segments[i],
+                            position: i,
+                            palette: palette,
+                            onReorder: onReorder,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+          ),
+          Container(
+            width: 1,
+            height: 24,
+            color: palette.divider,
+          ),
+          _TrayClock(palette: palette),
         ],
       ),
     );
   }
 }
 
-class _StageSegment extends StatelessWidget {
+class _StageSegment extends StatefulWidget {
   const _StageSegment({
     required this.segment,
     required this.position,
+    required this.palette,
     required this.onReorder,
   });
 
   final TaskbarPreviewSegment segment;
   final int position;
+  final TpTaskbarSurfaceColors palette;
   final void Function(int oldIndex, int newIndex) onReorder;
 
   @override
+  State<_StageSegment> createState() => _StageSegmentState();
+}
+
+class _StageSegmentState extends State<_StageSegment> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final Widget chip = _SegmentChip(segment: segment, elevated: false);
+    final TaskPinTheme theme = TaskPinTheme.of(context);
+    final Widget chip = _SegmentChip(
+      segment: widget.segment,
+      palette: widget.palette,
+      hovered: _hovered,
+      elevated: false,
+    );
 
     return DragTarget<int>(
-      onWillAcceptWithDetails: (DragTargetDetails<int> d) => d.data != position,
+      onWillAcceptWithDetails: (DragTargetDetails<int> d) =>
+          d.data != widget.position,
       onAcceptWithDetails: (DragTargetDetails<int> d) =>
-          onReorder(d.data, position),
+          widget.onReorder(d.data, widget.position),
       builder: (BuildContext context, List<int?> candidates, _) {
-        final bool over = candidates.isNotEmpty;
-        return AnimatedOpacity(
-          duration: TpMotion.resolve(context, TpMotion.fast),
-          opacity: over ? 0.5 : 1,
-          child: Draggable<int>(
-            data: position,
-            feedback: Material(
-              color: Colors.transparent,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.grabbing,
-                child: _SegmentChip(segment: segment, elevated: true),
+        final bool dropTarget = candidates.isNotEmpty;
+        return Stack(
+          alignment: Alignment.centerLeft,
+          children: <Widget>[
+            Draggable<int>(
+              data: widget.position,
+              feedback: Material(
+                color: Colors.transparent,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.grabbing,
+                  child: _SegmentChip(
+                    segment: widget.segment,
+                    palette: widget.palette,
+                    hovered: true,
+                    elevated: true,
+                  ),
+                ),
               ),
-            ),
-            childWhenDragging: Opacity(opacity: 0.3, child: chip),
-            child: TpFocusRing(
-              radius: TpRadius.segment,
-              onTap: segment.onTap,
+              childWhenDragging: Opacity(opacity: 0.35, child: chip),
               child: MouseRegion(
                 cursor: SystemMouseCursors.click,
-                child: chip,
+                onEnter: (_) => setState(() => _hovered = true),
+                onExit: (_) => setState(() => _hovered = false),
+                child: TpFocusRing(
+                  radius: TpRadius.segment,
+                  onTap: widget.segment.onTap,
+                  child: chip,
+                ),
               ),
             ),
-          ),
+            if (dropTarget)
+              Positioned(
+                left: 0,
+                top: 4,
+                bottom: 4,
+                child: Container(
+                  width: 2,
+                  decoration: BoxDecoration(
+                    color: theme.accent.fill,
+                    borderRadius: TpRadius.chip,
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );
   }
 }
 
-/// One plugin on the slab: a 68 px chip in the segment colour.
+/// One 1:1 48 px plugin segment on the taskbar stage.
 class _SegmentChip extends StatelessWidget {
-  const _SegmentChip({required this.segment, required this.elevated});
+  const _SegmentChip({
+    required this.segment,
+    required this.palette,
+    required this.hovered,
+    required this.elevated,
+  });
 
   final TaskbarPreviewSegment segment;
-
-  /// True for the drag feedback: lifted off the slab.
+  final TpTaskbarSurfaceColors palette;
+  final bool hovered;
   final bool elevated;
 
   @override
   Widget build(BuildContext context) {
     final TaskPinTheme theme = TaskPinTheme.of(context);
     final bool empty = segment.content.isEmpty;
+    final double? fixedWidth = segment.width;
+
+    final Widget strip = empty
+        ? Container(
+            height: kStageSegmentHeight,
+            width: fixedWidth,
+            constraints: fixedWidth == null
+                ? const BoxConstraints(
+                    minWidth: 72,
+                    maxWidth: kTaskbarSegmentMaxWidth,
+                  )
+                : null,
+            color: segment.backgroundOverride ??
+                (hovered ? palette.segment : palette.surface),
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: <Widget>[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: fixedWidth == null ? 1.0 : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TpSpacing.s12,
+                    ),
+                    child: Text(
+                      segment.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TpTypography.caption.toTextStyle().copyWith(
+                            color: palette.defaultLabel,
+                          ),
+                    ),
+                  ),
+                ),
+                if (segment.state == TpBarState.error ||
+                    segment.state == TpBarState.stale)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 2,
+                    child: Center(
+                      child: Container(
+                        width: 16,
+                        height: 2,
+                        decoration: BoxDecoration(
+                          color: TpBarPreviewStrip.stateColor(segment.state),
+                          borderRadius: TpRadius.chip,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          )
+        : ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: fixedWidth ?? kTaskbarSegmentMaxWidth,
+            ),
+            child: TpBarPreviewStrip(
+              content: segment.content,
+              height: kStageSegmentHeight,
+              width: fixedWidth,
+              backgroundOverride: segment.backgroundOverride,
+              surfacePalette: palette,
+              hovered: hovered,
+              state: segment.state,
+              showStateStrip: false,
+              showBottomStatusBar: true,
+            ),
+          );
 
     return Container(
       height: kStageSegmentHeight,
-      padding: const EdgeInsets.symmetric(horizontal: 22),
       decoration: BoxDecoration(
-        color: theme.stageSegment,
-        borderRadius: TpRadius.segment,
         boxShadow: elevated ? theme.shadowDialog : null,
       ),
-      alignment: Alignment.centerLeft,
-      child: empty
-          ? Text(
-              segment.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TpTypography.body.toTextStyle().copyWith(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: theme.text.tertiary,
-                  ),
+      foregroundDecoration: segment.selected
+          ? BoxDecoration(
+              border: Border.all(color: theme.accent.fill, width: 1.5),
+              borderRadius: TpRadius.segment,
             )
-          // The strip is drawn at the bar's own 56 px height and scaled up
-          // through the text scaler, so the reading keeps the bar's exact
-          // layout instead of a lookalike built from other type.
-          : MediaQuery.withClampedTextScaling(
-              minScaleFactor: 1.4,
-              maxScaleFactor: 1.4,
-              child: SizedBox(
-                height: kStageSegmentHeight - 12,
-                child: TpBarPreviewStrip(
-                  content: segment.content,
-                  height: kStageSegmentHeight - 12,
-                  background: theme.stageSegment,
-                  showStateStrip: false,
-                ),
-              ),
-            ),
+          : null,
+      child: strip,
     );
   }
 }
 
-/// The tray at the right end of the slab: time over date, 18 px.
-class _TrayClock extends StatelessWidget {
-  const _TrayClock();
+/// Live-ticking simulated Windows tray clock at the right end of the taskbar.
+class _TrayClock extends StatefulWidget {
+  const _TrayClock({required this.palette});
+
+  final TpTaskbarSurfaceColors palette;
+
+  @override
+  State<_TrayClock> createState() => _TrayClockState();
+}
+
+class _TrayClockState extends State<_TrayClock> {
+  Timer? _timer;
+  DateTime _now = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) {
+        setState(() => _now = DateTime.now());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final TaskPinTheme theme = TaskPinTheme.of(context);
-    final DateTime now = DateTime.now();
-    final String time = '${now.hour.toString().padLeft(2, '0')}:'
-        '${now.minute.toString().padLeft(2, '0')}';
-    final String date = '${now.year}/${now.month.toString().padLeft(2, '0')}/'
-        '${now.day.toString().padLeft(2, '0')}';
+    final String time = '${_now.hour.toString().padLeft(2, '0')}:'
+        '${_now.minute.toString().padLeft(2, '0')}';
+    final String date = '${_now.year}/${_now.month.toString().padLeft(2, '0')}/'
+        '${_now.day.toString().padLeft(2, '0')}';
 
     return IgnorePointer(
       child: Padding(
-        padding: const EdgeInsets.only(right: TpSpacing.s8),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
+        padding: const EdgeInsets.symmetric(horizontal: TpSpacing.s12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text(
-              time,
-              style: TpTypography.body.toTextStyle(tabular: true).copyWith(
-                    fontSize: 18,
-                    color: theme.taskbarMuted,
-                  ),
-            ),
-            Text(
-              date,
-              style: TpTypography.caption.toTextStyle(tabular: true).copyWith(
-                    color: theme.taskbarLabel,
-                  ),
+            Icon(TpIcons.network, size: 12, color: widget.palette.trayMuted),
+            const SizedBox(width: TpSpacing.s6),
+            Icon(TpIcons.volume, size: 12, color: widget.palette.trayMuted),
+            const SizedBox(width: TpSpacing.s12),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Text(
+                  time,
+                  style: TpTypography.caption
+                      .toTextStyle(tabular: true)
+                      .copyWith(color: widget.palette.trayMuted),
+                ),
+                Text(
+                  date,
+                  style: TpTypography.caption
+                      .toTextStyle(tabular: true)
+                      .copyWith(
+                        fontSize: 10,
+                        color: widget.palette.trayLabel,
+                      ),
+                ),
+              ],
             ),
           ],
         ),
@@ -265,7 +563,7 @@ class _TrayClock extends StatelessWidget {
   }
 }
 
-/// Caption row above the slab: what the strip is, and how to change it.
+/// Legacy caption header kept for compatibility.
 class TaskbarPreviewHeader extends StatelessWidget {
   const TaskbarPreviewHeader({super.key, required this.count});
 
@@ -275,28 +573,13 @@ class TaskbarPreviewHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
     final TaskPinTheme theme = TaskPinTheme.of(context);
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            l10n.projectsPreviewTitle(count),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TpTypography.caption
-                .toTextStyle(tabular: true)
-                .copyWith(color: theme.text.secondary),
-          ),
-        ),
-        const SizedBox(width: TpSpacing.s16),
-        Text(
-          l10n.projectsDragHint,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TpTypography.caption.toTextStyle().copyWith(
-                color: theme.text.tertiary,
-              ),
-        ),
-      ],
+    return Text(
+      l10n.taskbarPinnedCount(count, ConfigLimits.maxBars),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TpTypography.caption
+          .toTextStyle(tabular: true)
+          .copyWith(color: theme.text.secondary),
     );
   }
 }

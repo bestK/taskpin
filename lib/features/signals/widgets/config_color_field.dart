@@ -1,39 +1,13 @@
-// The config colour field: the fix for the R/B swap and the sentinel collision.
+// The config colour field: presents standard RGB (#RRGGBB) in the UI while
+// serializing Win32 BGR COLORREF hex strings on disk (`ConfigColor`).
 //
-// ---------------------------------------------------------------------------
-// WHY THIS IS NOT JUST `TpColorField`
-// ---------------------------------------------------------------------------
-// `TpColorField` (taskpin_design) speaks the config wire format as if it were
-// `AARRGGBB` — `TpColorHex.fromWire` does `Color(value)`. But a config colour is
-// a Win32 **COLORREF**, i.e. `0x00BBGGRR` (see the banner in
-// `lib/core/config/config_schema.dart`, and `lib/config.c:61-85`). So the byte
-// order is reversed relative to what `TpColorField` assumes.
-//
-// That mismatch is EXACTLY the defect the plan lists as item 3
-// ("设置页颜色输入会 R/B 互换"): `src/settings_dialog.c:140` and
-// `src/ui_settings_view.cpp:64` hand the user's hex straight to `wcstoul`, so
-// typing `FF0000` (meaning red) produces blue. Reusing `TpColorField` unchanged
-// would inherit the same bug, just moved from C into Dart.
-//
-// This widget adapts instead of reimplementing:
-//
-//   * DISPLAY: `ConfigColor.colorrefToArgb` converts the stored COLORREF to the
-//     ARGB a Flutter `Color` wants, so the swatch shows the colour the taskbar
-//     will actually paint. The old UI showed the *raw* value, which is why it
-//     looked wrong.
-//   * COMMIT: `ConfigColor.argbToColorref` converts back, so the string written
-//     to disk is byte-identical to what the C layer writes. Phase 1's
-//     field-by-field round-trip requirement is therefore untouched — this
-//     changes only what the user sees, never the file format.
-//   * The `"FFFFFFFF"` sentinel is passed through UNTOUCHED, so `TpColorField`'s
-//     existing "Default" switch and its crossed-out swatch render correctly. The
-//     sentinel is deliberately not treated as white: `src/bar_window.c:93` tests
-//     `bar_bg_color != 0xFFFFFFFF`, so it means "inherit", and a user-chosen
-//     opaque white would have to be written as a different value.
-//
-// The picker itself (`ColorPickerPopup`) is app-level and built from
-// design-system primitives + CustomPaint; no `Tp` component was added to
-// `taskpin_design`, which other agents own.
+//   * DISPLAY: `ConfigColor.colorrefToArgb` converts the stored BGR COLORREF to
+//     Flutter ARGB so both the swatch and `#RRGGBB` input reflect the true
+//     colour the taskbar renders.
+//   * COMMIT: User `#RRGGBB` input or picker selection converts back via
+//     `ConfigColor.argbToColorref`, preserving 6-digit (`font_color`) or
+//     8-digit (`bg_color` / `bar_bg_color`) width verbatim.
+//   * SENTINEL: `"FFFFFFFF"` (`kColorUseGlobal`) passes through untouched.
 
 import 'package:flutter/material.dart';
 import 'package:taskpin_design/taskpin_design.dart';
@@ -42,8 +16,9 @@ import '../../../app/l10n.dart';
 import '../../../core/config/config_schema.dart';
 import 'color_picker_popup.dart';
 
-/// Edits one config colour string, in the config's BGR COLORREF hex encoding.
-class ConfigColorField extends StatelessWidget {
+/// Edits one config colour string. Shows and accepts standard RGB `#RRGGBB`,
+/// while reading/writing the config's BGR COLORREF hex encoding.
+class ConfigColorField extends StatefulWidget {
   const ConfigColorField({
     super.key,
     required this.wireValue,
@@ -59,7 +34,7 @@ class ConfigColorField extends StatelessWidget {
   /// The value as stored in config.json: 6 or 8 uppercase hex digits, BGR.
   final String wireValue;
 
-  /// Receives the new value in the SAME encoding, ready to persist.
+  /// Receives the new value in the SAME BGR encoding, ready to persist.
   final ValueChanged<String> onChanged;
 
   final String? label;
@@ -77,16 +52,48 @@ class ConfigColorField extends StatelessWidget {
   /// True when the stored value is the "use global default" sentinel.
   bool get isInherit => allowInherit && ConfigColor.isUseGlobal(wireValue);
 
-  /// The stored value as the colour the taskbar will paint, or null when the
-  /// value is unparsable.
-  Color? get displayColor {
-    if (isInherit) return null;
+  /// The stored value as the colour the taskbar will paint, or null when
+  /// inheriting or unparsable.
+  Color? get displayColor => displayColorFromWire(wireValue, allowInherit: allowInherit);
+
+  /// Decodes a BGR COLORREF wire string to a display [Color], or null if
+  /// inheriting/unparsable.
+  static Color? displayColorFromWire(
+    String wireValue, {
+    bool allowInherit = true,
+  }) {
+    if (allowInherit && ConfigColor.isUseGlobal(wireValue)) return null;
     final int? raw = ConfigColor.tryParse(wireValue);
     if (raw == null) return null;
     return Color(ConfigColor.colorrefToArgb(raw));
   }
 
-  /// The on-disk form of [color], which is what [onChanged] receives.
+  /// Formats [color] as standard uppercase RGB `#RRGGBB`.
+  static String rgbHexFromColor(Color color) {
+    final int rgb = color.toARGB32() & 0xFFFFFF;
+    return '#${rgb.toRadixString(16).toUpperCase().padLeft(6, '0')}';
+  }
+
+  /// Parses a user-typed RGB hex string (`#RRGGBB` or `RRGGBB`, or 8-digit
+  /// `AARRGGBB`) into an opaque [Color], or null when incomplete/invalid.
+  static Color? tryParseRgbHex(String raw) {
+    String s = raw.trim();
+    if (s.startsWith('#')) {
+      s = s.substring(1);
+    } else if (s.startsWith('0x') || s.startsWith('0X')) {
+      s = s.substring(2);
+    }
+    if (!RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(s) &&
+        !RegExp(r'^[0-9a-fA-F]{8}$').hasMatch(s)) {
+      return null;
+    }
+    final String rgbPart = s.length == 8 ? s.substring(2) : s;
+    final int? rgb = int.tryParse(rgbPart, radix: 16);
+    if (rgb == null) return null;
+    return Color(0xFF000000 | rgb);
+  }
+
+  /// The on-disk BGR form of [color], which is what [onChanged] receives.
   static String wireFromColor(Color color, {bool withAlpha = true}) {
     final int colorref = ConfigColor.argbToColorref(color.toARGB32());
     return withAlpha
@@ -94,124 +101,149 @@ class ConfigColorField extends StatelessWidget {
         : ConfigColor.format6(colorref);
   }
 
-  /// The 6-digit form used by `global.font_color`, which `config.c` writes with
-  /// `%06X` (alpha masked away).
+  /// The 6-digit BGR form used by `global.font_color`.
   static String wire6FromColor(Color color) =>
       wireFromColor(color, withAlpha: false);
 
-  void _commit(Color color) {
-    // Preserve the stored width: `font_color` is 6 digits, `bg_color` and
-    // `bar_bg_color` are 8. Changing the width would be a format change.
-    final int width = wireValue.trim().length <= 6 && wireValue.trim().isNotEmpty
-        ? 6
-        : 8;
-    onChanged(width == 6 ? wire6FromColor(color) : wireFromColor(color));
+  @override
+  State<ConfigColorField> createState() => _ConfigColorFieldState();
+}
+
+class _ConfigColorFieldState extends State<ConfigColorField> {
+  late final TextEditingController _controller = TextEditingController(
+    text: _displayHexFor(widget),
+  );
+  final FocusNode _focusNode = FocusNode();
+
+  static String _displayHexFor(ConfigColorField w) {
+    if (w.isInherit) return '';
+    final Color? c = w.displayColor;
+    return c == null ? '' : ConfigColorField.rgbHexFromColor(c);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final Color? swatch = displayColor;
-    final String inherit = inheritLabel ?? context.l10n.colorInherit;
-
-    return TpFieldShell(
-      label: label,
-      helper: helper,
-      error: error,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              _Swatch(
-                color: swatch,
-                inherit: isInherit,
-                tooltip: isInherit
-                    ? context.l10n.colorInheritTip
-                    : context.l10n.colorPickTip,
-                onTap: enabled
-                    ? () => _openPicker(context, swatch)
-                    : null,
-              ),
-              const SizedBox(width: TpSpacing.s12),
-              Expanded(
-                child: TpTextField(
-                  // Re-seeded when the "use default" switch flips.
-                  key: ValueKey<bool>(isInherit),
-                  // Deliberately NOT keyed on `wireValue`. A value-derived key
-                  // would rebuild the field on every commit, reseeding the
-                  // controller and jumping the caret to the end mid-typing —
-                  // and it would rewrite the user's lowercase input as uppercase
-                  // under their cursor. The field is seeded once from
-                  // `initialValue`; an EXTERNAL change (switching items, revert)
-                  // is forced by re-keying the whole editor, which the parent
-                  // already does with `ValueKey<int>(index)`.
-                  initialValue: isInherit ? '' : wireValue,
-                  enabled: enabled && !isInherit,
-                  hint: isInherit ? inherit : 'AARRGGBB (BGR)',
-                  onSubmitted: _commitHex,
-                  onChanged: (String v) {
-                    // Commit only complete values while typing, so a partially
-                    // typed hex does not clobber the stored colour.
-                    final int len = v.trim().length;
-                    if (len == 6 || len == 8) {
-                      _commitHex(v);
-                    }
-                  },
-                  leading: Icon(TpIcons.palette),
-                ),
-              ),
-              if (allowInherit) ...<Widget>[
-                const SizedBox(width: TpSpacing.s8),
-                TpSwitch(
-                  value: isInherit,
-                  label: inherit,
-                  enabled: enabled,
-                  onChanged: (bool v) => onChanged(
-                    v ? kColorUseGlobal : wireFromColor(Colors.black),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
+  void didUpdateWidget(ConfigColorField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.wireValue != widget.wireValue ||
+        oldWidget.allowInherit != widget.allowInherit) {
+      final String next = _displayHexFor(widget);
+      // Do not clobber mid-typing input when the field has focus and already
+      // represents the same RGB colour.
+      final Color? currentParsed = ConfigColorField.tryParseRgbHex(_controller.text);
+      final Color? nextColor = widget.displayColor;
+      final bool sameColor = _focusNode.hasFocus &&
+          currentParsed != null &&
+          nextColor != null &&
+          currentParsed.toARGB32() == nextColor.toARGB32();
+      if (!sameColor && _controller.text != next) {
+        _controller.text = next;
+      }
+    }
   }
 
-  /// Accepts the hex the user typed and normalises it to the stored width.
-  ///
-  /// The user types the value they will see on disk, so no byte swapping happens
-  /// here beyond validation — this is the "label the field as BGR" half of the
-  /// plan's fix, complemented by the swatch showing the true colour.
-  void _commitHex(String raw) {
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _commitColor(Color color) {
+    // Preserve stored width: `font_color` is 6 digits, `bg_color` and
+    // `bar_bg_color` are 8 digits.
+    final String trimmed = widget.wireValue.trim();
+    final int width = trimmed.isNotEmpty && trimmed.length <= 6 ? 6 : 8;
+    final String nextWire = width == 6
+        ? ConfigColorField.wire6FromColor(color)
+        : ConfigColorField.wireFromColor(color);
+    final String nextHex = ConfigColorField.rgbHexFromColor(color);
+    if (!_focusNode.hasFocus && _controller.text != nextHex) {
+      _controller.text = nextHex;
+    }
+    widget.onChanged(nextWire);
+  }
+
+  void _commitRgbText(String raw) {
     final String trimmed = raw.trim();
     if (trimmed.isEmpty) {
-      if (allowInherit) onChanged(kColorUseGlobal);
+      if (widget.allowInherit) widget.onChanged(kColorUseGlobal);
       return;
     }
-    final int? parsed = ConfigColor.tryParse(trimmed);
+    final Color? parsed = ConfigColorField.tryParseRgbHex(trimmed);
     if (parsed == null) return;
-    final int width = trimmed.length <= 6 ? 6 : 8;
-    onChanged(
-      width == 6 ? ConfigColor.format6(parsed) : ConfigColor.format8(parsed),
-    );
+    _commitColor(parsed);
   }
 
   Future<void> _openPicker(BuildContext context, Color? current) async {
     final Color? picked = await ColorPickerPopup.show(
       context,
       initial: current ?? Colors.black,
-      title: label,
+      title: widget.label,
     );
-    if (picked != null) _commit(picked);
+    if (picked != null && mounted) {
+      _controller.text = ConfigColorField.rgbHexFromColor(picked);
+      _commitColor(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Color? swatch = widget.displayColor;
+    final bool isInherit = widget.isInherit;
+    final String inherit = widget.inheritLabel ?? context.l10n.colorInherit;
+
+    return TpFieldShell(
+      label: widget.label,
+      helper: widget.helper,
+      error: widget.error,
+      child: Row(
+        children: <Widget>[
+          _Swatch(
+            color: swatch,
+            inherit: isInherit,
+            tooltip: isInherit
+                ? context.l10n.colorInheritTip
+                : context.l10n.colorPickTip,
+            onTap: widget.enabled ? () => _openPicker(context, swatch) : null,
+          ),
+          const SizedBox(width: TpSpacing.s8),
+          Expanded(
+            child: TpTextField(
+              controller: _controller,
+              focusNode: _focusNode,
+              enabled: widget.enabled && !isInherit,
+              hint: isInherit ? inherit : '#RRGGBB',
+              onSubmitted: _commitRgbText,
+              onChanged: (String v) {
+                if (ConfigColorField.tryParseRgbHex(v) != null) {
+                  _commitRgbText(v);
+                }
+              },
+              leading: Icon(TpIcons.palette),
+            ),
+          ),
+          if (widget.allowInherit) ...<Widget>[
+            const SizedBox(width: TpSpacing.s8),
+            TpSwitch(
+              value: isInherit,
+              label: inherit,
+              enabled: widget.enabled,
+              onChanged: (bool v) => widget.onChanged(
+                v
+                    ? kColorUseGlobal
+                    : ConfigColorField.wireFromColor(
+                        const Color(0xFF1F2329),
+                      ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 
-/// The colour swatch. Checkerboarded when translucent, crossed-out when
-/// inheriting — so "transparent" never reads as "black" (the existing bar bug
-/// where `bg_color 00000000` is fed to `CreateSolidBrush`) and "inherit" never
-/// reads as "white".
+/// The colour swatch. Crossed-out when inheriting.
 class _Swatch extends StatelessWidget {
   const _Swatch({
     required this.color,
@@ -229,8 +261,6 @@ class _Swatch extends StatelessWidget {
   Widget build(BuildContext context) {
     final TaskPinTheme theme = TaskPinTheme.of(context);
     final Color? c = color;
-    final bool translucent =
-        c != null && (c.toARGB32() >> 24) & 0xFF < 0xFF;
 
     return TpTooltip(
       message: tooltip,
@@ -243,55 +273,22 @@ class _Swatch extends StatelessWidget {
           radius: TpRadius.control,
           clip: true,
           child: SizedBox(
-            width: 36,
-            height: 36,
+            width: TpControlSize.control,
+            height: TpControlSize.control,
             child: inherit
-                ? Icon(TpIcons.close, size: 16, color: theme.text.tertiary)
-                : _fill(context, c, translucent),
+                ? Icon(TpIcons.close, size: 14, color: theme.text.tertiary)
+                : (c == null
+                    ? Center(
+                        child: Icon(
+                          TpIcons.warning,
+                          size: 14,
+                          color: theme.text.tertiary,
+                        ),
+                      )
+                    : ColoredBox(color: c)),
           ),
         ),
       ),
     );
   }
-
-  Widget _fill(BuildContext context, Color? c, bool translucent) {
-    if (c == null) {
-      return Center(
-        child: Icon(TpIcons.warning, size: 14, color: TaskPinTheme.of(context).text.tertiary),
-      );
-    }
-    if (!translucent) return ColoredBox(color: c);
-    // A cheap checkerboard: two greys, drawn with a CustomPaint so the widget
-    // stays free of raw colour literals at the call site.
-    return CustomPaint(
-      painter: _CheckerPainter(context),
-      child: ColoredBox(color: c),
-    );
-  }
-}
-
-class _CheckerPainter extends CustomPainter {
-  _CheckerPainter(this.context);
-
-  final BuildContext context;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final TaskPinTheme theme = TaskPinTheme.of(context);
-    final Paint light = Paint()..color = theme.bg.card;
-    final Paint dark = Paint()..color = theme.bg.window;
-    const double cell = 6;
-    for (double y = 0; y < size.height; y += cell) {
-      for (double x = 0; x < size.width; x += cell) {
-        final bool even = ((x / cell).floor() + (y / cell).floor()) % 2 == 0;
-        canvas.drawRect(
-          Rect.fromLTWH(x, y, cell, cell),
-          even ? light : dark,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_CheckerPainter old) => false;
 }

@@ -1,28 +1,27 @@
-// Settings (docs/VISUAL_SPEC.md section 5.7).
+// Compact zero-clutter Settings page.
 //
-// Only settings that exist today are shown: the `global` block of config.json
-// (width, pos_x, pos_y, font_size, font_color, bg_color, scroll_enabled,
-// log_level), the plugin source list, the app theme mode, and the updater.
-//
-// Not shown, because nothing backs them: a language setting and
-// "check for updates automatically". "Start with Windows" has no config field
-// either.
-//
-// The two colours use `ConfigColorField`, which converts between the stored BGR
-// COLORREF and what the user sees.
+// Four hairline sections: App & Running, Taskbar Defaults (with a live 1:1
+// TpBarPreviewStrip), Sources & Data, and Updates & About. Redundant secondary
+// descriptions are omitted so labels, controls, units, and the live preview do
+// the explaining.
+
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:taskpin_design/taskpin_design.dart';
 
 import '../../app/l10n.dart';
 import '../../app/shell/app_page.dart';
-import '../../app/shell/app_shell.dart' show appThemeModeProvider;
 import '../../core/app/app_providers.dart';
+import '../../core/bar/bar_controller.dart';
 import '../../core/config/config_providers.dart';
 import '../../core/config/config_schema.dart';
 import '../../core/update/update_models.dart';
 import '../../core/update/update_service.dart';
+import '../market/market_providers.dart' show FolderOpener, scriptFolderOpenerProvider;
+import '../market/sources_dialog.dart';
 import '../signals/widgets/config_color_field.dart';
 
 /// Project page.
@@ -31,11 +30,11 @@ const String kGithubUrl = 'https://github.com/bestK/taskpin';
 /// Issue tracker.
 const String kFeedbackUrl = 'https://github.com/bestK/taskpin/issues';
 
-/// Width of number and select controls.
-const double kSettingsControlWidth = 160;
+/// Width of compact number controls.
+const double kSettingsControlWidth = 128;
 
 /// Width of colour controls.
-const double kSettingsColorWidth = 260;
+const double kSettingsColorWidth = 228;
 
 /// The settings page.
 class SettingsPage extends ConsumerStatefulWidget {
@@ -74,7 +73,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         final bool? yes = await TpConfirmDialog.show(
           context,
           title: l10n.updateAvailableTitle,
-          message: l10n.barUpdateAvailable.replaceFirst('%s', result.remoteVersion),
+          message:
+              l10n.barUpdateAvailable.replaceFirst('%s', result.remoteVersion),
           confirmLabel: l10n.updateConfirm,
           cancelLabel: l10n.updateLater,
         );
@@ -86,59 +86,126 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Future<void> _open(String url) => const PlatformUrlOpener().open(url);
 
+  String _configFilePath() {
+    try {
+      return ref.read(configRepositoryProvider).paths.configFile;
+    } on Object {
+      return '';
+    }
+  }
+
+  String _configDirPath() {
+    try {
+      return ref.read(configRepositoryProvider).paths.baseDir;
+    } on Object {
+      return '';
+    }
+  }
+
+  static bool _isFollowTaskbar(String wire) {
+    final String t = wire.trim().toUpperCase();
+    return ConfigColor.isUseGlobal(t) || t == '00000000' || t == '0X00000000';
+  }
+
+  static Color? _parseColorref(String wire) {
+    final int? raw = ConfigColor.tryParse(wire);
+    if (raw == null) return null;
+    return Color(ConfigColor.colorrefToArgb(raw));
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
     final TaskPinTheme theme = TaskPinTheme.of(context);
     final TaskPinConfig config = ref.watch(configProvider);
-    final ThemeMode mode = ref.watch(appThemeModeProvider);
+    final ThemeMode mode = ref.watch(persistedThemeModeProvider);
+    final bool barsEnabled = ref.watch(barsEnabledProvider);
+    final ExitRequester? exitRequest = ref.watch(exitRequestProvider);
+    final Brightness taskbarBrightness =
+        ref.watch(taskbarBackdropBrightnessProvider);
+    final FolderOpener? openFolder = ref.watch(scriptFolderOpenerProvider);
     final String version = ref.watch(appVersionProvider);
+    final String configFile = _configFilePath();
+    final String configDir = _configDirPath();
+
+    final bool customPos = config.posX >= 0 || config.posY >= 0;
+    final bool followTaskbar = _isFollowTaskbar(config.bgColor);
+    final Color? customBg =
+        followTaskbar ? null : _parseColorref(config.bgColor);
+    final Color? defaultFontColor = _parseColorref(config.fontColor);
+    final TpTaskbarSurfaceColors backdrop =
+        theme.taskbarSurface(taskbarBrightness);
 
     return AppPage(
       title: l10n.settingsTitle,
-      stage: const TpStageBackdrop(),
       children: <Widget>[
+        // ── 1. App & Running ────────────────────────────────────────────────
         TpSettingsSection(
-          title: l10n.settingsSectionAppearance,
+          title: l10n.settingsRunning,
           children: <Widget>[
             TpSettingsCard(
               title: l10n.settingsTheme,
-              description: l10n.settingsThemeDesc,
               icon: TpIcons.palette,
-              trailing: SizedBox(
-                width: 200,
-                child: TpSelect<ThemeMode>(
-                  value: mode,
-                  items: <TpSelectItem<ThemeMode>>[
-                    TpSelectItem<ThemeMode>(
-                      value: ThemeMode.light,
-                      label: l10n.settingsThemeLight,
-                    ),
-                    TpSelectItem<ThemeMode>(
-                      value: ThemeMode.dark,
-                      label: l10n.settingsThemeDark,
-                    ),
-                    TpSelectItem<ThemeMode>(
-                      value: ThemeMode.system,
-                      label: l10n.settingsThemeSystem,
-                    ),
-                  ],
-                  onChanged: (ThemeMode? m) {
-                    if (m != null) {
-                      ref.read(appThemeModeProvider.notifier).state = m;
-                    }
-                  },
-                ),
+              trailing: TpSegmentedControl<ThemeMode>(
+                value: mode,
+                segments: <TpSelectItem<ThemeMode>>[
+                  TpSelectItem<ThemeMode>(
+                    value: ThemeMode.system,
+                    label: l10n.themeSystem,
+                  ),
+                  TpSelectItem<ThemeMode>(
+                    value: ThemeMode.light,
+                    label: l10n.themeLight,
+                  ),
+                  TpSelectItem<ThemeMode>(
+                    value: ThemeMode.dark,
+                    label: l10n.themeDark,
+                  ),
+                ],
+                onChanged: (ThemeMode m) =>
+                    ref.read(persistedThemeModeProvider.notifier).setMode(m),
+              ),
+            ),
+            TpSettingsCard(
+              title: l10n.barsActive,
+              icon: TpIcons.signals,
+              trailing: TpSwitch(
+                value: barsEnabled,
+                onChanged: (bool v) =>
+                    ref.read(barsEnabledProvider.notifier).state = v,
+              ),
+            ),
+            TpSettingsCard(
+              title: l10n.settingsQuitApp,
+              description: l10n.settingsHideHint,
+              icon: TpIcons.close,
+              trailing: TpButton(
+                label: l10n.settingsQuitApp,
+                compact: true,
+                enabled: exitRequest != null,
+                onPressed: exitRequest,
               ),
             ),
           ],
         ),
+
+        // ── 2. Taskbar Defaults ─────────────────────────────────────────────
         TpSettingsSection(
           title: l10n.settingsSectionDefaults,
           children: <Widget>[
+            _DefaultsPreviewCard(
+              backdrop: backdrop,
+              taskbarBrightness: taskbarBrightness,
+              onBrightnessChanged: (Brightness next) => ref
+                  .read(taskbarBackdropBrightnessProvider.notifier)
+                  .state = next,
+              width: config.width,
+              fontSize: config.fontSize,
+              fontColor: defaultFontColor,
+              backgroundOverride: customBg,
+            ),
             TpSettingsCard(
               title: l10n.settingsDefaultWidth,
-              description: l10n.settingsDefaultWidthDesc,
               trailing: SizedBox(
                 width: kSettingsControlWidth,
                 child: TpNumberField(
@@ -152,34 +219,62 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
             ),
             TpSettingsCard(
-              title: l10n.settingsDefaultPosX,
-              description: l10n.settingsDefaultPosXDesc,
-              trailing: SizedBox(
-                width: kSettingsControlWidth,
-                child: TpNumberField(
-                  value: config.posX,
-                  min: -1,
-                  onChanged: (num? v) =>
-                      _edit((TaskPinConfig c) => c.posX = v?.round() ?? -1),
-                ),
-              ),
-            ),
-            TpSettingsCard(
-              title: l10n.settingsDefaultPosY,
-              description: l10n.settingsDefaultPosYDesc,
-              trailing: SizedBox(
-                width: kSettingsControlWidth,
-                child: TpNumberField(
-                  value: config.posY,
-                  min: -1,
-                  onChanged: (num? v) =>
-                      _edit((TaskPinConfig c) => c.posY = v?.round() ?? -1),
-                ),
+              title: l10n.mainColXy,
+              trailing: Wrap(
+                spacing: TpSpacing.s8,
+                runSpacing: TpSpacing.s8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.end,
+                children: <Widget>[
+                  TpSegmentedControl<bool>(
+                    value: customPos,
+                    segments: <TpSelectItem<bool>>[
+                      TpSelectItem<bool>(
+                        value: false,
+                        label: l10n.positionAutoTile,
+                      ),
+                      TpSelectItem<bool>(
+                        value: true,
+                        label: l10n.positionCustom,
+                      ),
+                    ],
+                    onChanged: (bool custom) => _edit((TaskPinConfig c) {
+                      if (!custom) {
+                        c.posX = -1;
+                        c.posY = -1;
+                      } else {
+                        c.posX = c.posX < 0 ? 0 : c.posX;
+                        c.posY = c.posY < 0 ? 0 : c.posY;
+                      }
+                    }),
+                  ),
+                  if (customPos) ...<Widget>[
+                    SizedBox(
+                      width: 108,
+                      child: TpNumberField(
+                        value: config.posX < 0 ? 0 : config.posX,
+                        min: 0,
+                        suffix: 'X',
+                        onChanged: (num? v) =>
+                            _edit((TaskPinConfig c) => c.posX = v?.round() ?? 0),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 108,
+                      child: TpNumberField(
+                        value: config.posY < 0 ? 0 : config.posY,
+                        min: 0,
+                        suffix: 'Y',
+                        onChanged: (num? v) =>
+                            _edit((TaskPinConfig c) => c.posY = v?.round() ?? 0),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             TpSettingsCard(
               title: l10n.settingsFontSizeTitle,
-              description: l10n.settingsFontSizeDesc,
               trailing: SizedBox(
                 width: kSettingsControlWidth,
                 child: TpNumberField(
@@ -194,7 +289,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             TpSettingsCard(
               title: l10n.settingsFontColorTitle,
-              description: l10n.settingsFontColorDesc,
               trailing: SizedBox(
                 width: kSettingsColorWidth,
                 child: ConfigColorField(
@@ -207,20 +301,49 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             TpSettingsCard(
               title: l10n.settingsBgColorTitle,
-              description: l10n.settingsBgColorDesc,
-              trailing: SizedBox(
-                width: kSettingsColorWidth,
-                child: ConfigColorField(
-                  wireValue: config.bgColor,
-                  allowInherit: false,
-                  onChanged: (String v) =>
-                      _edit((TaskPinConfig c) => c.bgColor = v),
-                ),
+              trailing: Wrap(
+                spacing: TpSpacing.s8,
+                runSpacing: TpSpacing.s8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.end,
+                children: <Widget>[
+                  TpSegmentedControl<bool>(
+                    value: !followTaskbar,
+                    segments: <TpSelectItem<bool>>[
+                      TpSelectItem<bool>(
+                        value: false,
+                        label: l10n.backgroundFollowTaskbar,
+                      ),
+                      TpSelectItem<bool>(
+                        value: true,
+                        label: l10n.backgroundCustom,
+                      ),
+                    ],
+                    onChanged: (bool custom) => _edit((TaskPinConfig c) {
+                      if (!custom) {
+                        c.bgColor = kColorUseGlobal;
+                      } else if (_isFollowTaskbar(c.bgColor)) {
+                        c.bgColor = ConfigColorField.wireFromColor(
+                          backdrop.segment,
+                        );
+                      }
+                    }),
+                  ),
+                  if (!followTaskbar)
+                    SizedBox(
+                      width: kSettingsColorWidth,
+                      child: ConfigColorField(
+                        wireValue: config.bgColor,
+                        allowInherit: false,
+                        onChanged: (String v) =>
+                            _edit((TaskPinConfig c) => c.bgColor = v),
+                      ),
+                    ),
+                ],
               ),
             ),
             TpSettingsCard(
               title: l10n.settingsScrollTitle,
-              description: l10n.settingsScrollDesc,
               trailing: TpSwitch(
                 value: config.scrollEnabled,
                 onChanged: (bool v) =>
@@ -229,81 +352,144 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ],
         ),
-        TpSettingsSection(
-          title: l10n.settingsSectionLogging,
-          children: <Widget>[
-            TpSettingsCard(
-              title: l10n.settingsLogLevelTitle,
-              description: l10n.settingsLogLevelDesc,
-              trailing: SizedBox(
-                width: kSettingsControlWidth,
-                child: TpSelect<int>(
-                  value: config.logLevel,
-                  items: <TpSelectItem<int>>[
-                    TpSelectItem<int>(value: 0, label: l10n.settingsLogOff),
-                    TpSelectItem<int>(value: 1, label: l10n.settingsLogError),
-                    TpSelectItem<int>(value: 2, label: l10n.settingsLogInfo),
-                    TpSelectItem<int>(value: 3, label: l10n.settingsLogDebug),
-                  ],
-                  onChanged: (int? v) =>
-                      _edit((TaskPinConfig c) => c.logLevel = v ?? 0),
-                ),
-              ),
-            ),
-          ],
-        ),
-        TpSettingsSection(
-          title: l10n.settingsSectionUpdates,
-          children: <Widget>[
-            TpSettingsCard(
-              title: l10n.settingsVersion(version),
-              icon: TpIcons.refresh,
-              trailing: TpButton(
-                label: _checking ? l10n.settingsChecking : l10n.barCheckUpdate,
-                enabled: !_checking,
-                onPressed: _checkForUpdates,
-              ),
-            ),
-          ],
-        ),
+
+        // ── 3. Sources & Data ───────────────────────────────────────────────
         TpSettingsSection(
           title: l10n.settingsSectionSources,
           children: <Widget>[
-            TpSettingsExpander(
+            TpSettingsCard(
               title: l10n.settingsSourcesTitle(config.sources.length),
               icon: TpIcons.market,
-              children: <Widget>[
-                for (final String source in config.sources)
-                  Text(
-                    source,
-                    style: theme.metricStyle.copyWith(
-                      fontSize: 12,
-                      color: theme.text.secondary,
-                    ),
+              trailing: TpButton(
+                label: l10n.settingsManageSources,
+                compact: true,
+                onPressed: () => showMarketSourcesDialog(context),
+              ),
+            ),
+            TpSettingsCard(
+              title: l10n.settingsLogLevelTitle,
+              icon: TpIcons.diagnostics,
+              trailing: Wrap(
+                spacing: TpSpacing.s8,
+                runSpacing: TpSpacing.s8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.end,
+                children: <Widget>[
+                  TpSegmentedControl<int>(
+                    value: config.logLevel.clamp(0, 3),
+                    segments: <TpSelectItem<int>>[
+                      TpSelectItem<int>(value: 0, label: l10n.settingsLogOff),
+                      TpSelectItem<int>(value: 1, label: l10n.settingsLogError),
+                      TpSelectItem<int>(value: 2, label: l10n.settingsLogInfo),
+                      TpSelectItem<int>(value: 3, label: l10n.settingsLogDebug),
+                    ],
+                    onChanged: (int v) =>
+                        _edit((TaskPinConfig c) => c.logLevel = v),
                   ),
-              ],
+                  TpButton(
+                    label: l10n.settingsOpenDiagnostics,
+                    compact: true,
+                    onPressed: () => ref
+                        .read(diagnosticsDrawerOpenProvider.notifier)
+                        .state = true,
+                  ),
+                ],
+              ),
+            ),
+            TpSettingsCard(
+              title: l10n.settingsConfigFile,
+              icon: TpIcons.folder,
+              trailing: Wrap(
+                spacing: TpSpacing.s8,
+                runSpacing: TpSpacing.s6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.end,
+                children: <Widget>[
+                  if (configFile.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: SelectableText(
+                        configFile,
+                        maxLines: 1,
+                        style: theme.metricStyle.copyWith(
+                          fontSize: 12,
+                          color: theme.text.secondary,
+                        ),
+                      ),
+                    ),
+                  if (openFolder != null && configDir.isNotEmpty)
+                    TpButton(
+                      label: l10n.diagnosticsOpenFolder,
+                      icon: TpIcons.folder,
+                      variant: TpButtonVariant.icon,
+                      compact: true,
+                      onPressed: () {
+                        final String dir = configDir.isNotEmpty
+                            ? configDir
+                            : File(configFile).parent.path;
+                        openFolder(dir).catchError((Object _) {});
+                      },
+                    ),
+                  if (configFile.isNotEmpty)
+                    TpButton(
+                      label: l10n.settingsCopyPath,
+                      icon: TpIcons.copy,
+                      variant: TpButtonVariant.icon,
+                      compact: true,
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: configFile));
+                        TpToastHost.show(
+                          context,
+                          TpToast(
+                            message: l10n.settingsPathCopied,
+                            kind: TpStateKind.success,
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
             ),
           ],
         ),
+
+        // ── 4. Updates & About ──────────────────────────────────────────────
         TpSettingsSection(
           title: l10n.settingsSectionAbout,
           children: <Widget>[
-            TpSettingsExpander(
+            TpSettingsCard(
               title: l10n.settingsAboutTitle(version),
               icon: TpIcons.info,
-              children: <Widget>[
-                _LinkRow(
-                  label: l10n.settingsAboutGithub,
-                  openLabel: l10n.actionOpen,
-                  onOpen: () => _open(kGithubUrl),
-                ),
-                _LinkRow(
-                  label: l10n.settingsAboutFeedback,
-                  openLabel: l10n.actionOpen,
-                  onOpen: () => _open(kFeedbackUrl),
-                ),
-                _ConfigPathRow(label: l10n.settingsConfigFile),
-              ],
+              trailing: Wrap(
+                spacing: TpSpacing.s8,
+                runSpacing: TpSpacing.s8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.end,
+                children: <Widget>[
+                  TpButton(
+                    label:
+                        _checking ? l10n.settingsChecking : l10n.barCheckUpdate,
+                    icon: TpIcons.refresh,
+                    compact: true,
+                    enabled: !_checking,
+                    onPressed: _checkForUpdates,
+                  ),
+                  TpButton(
+                    label: l10n.settingsAboutGithub,
+                    icon: TpIcons.externalLink,
+                    variant: TpButtonVariant.text,
+                    compact: true,
+                    onPressed: () => _open(kGithubUrl),
+                  ),
+                  TpButton(
+                    label: l10n.settingsAboutFeedback,
+                    icon: TpIcons.externalLink,
+                    variant: TpButtonVariant.text,
+                    compact: true,
+                    onPressed: () => _open(kFeedbackUrl),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -312,74 +498,196 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   }
 }
 
-/// One link in the About expander.
-class _LinkRow extends StatelessWidget {
-  const _LinkRow({
-    required this.label,
-    required this.openLabel,
-    required this.onOpen,
+/// Live 1:1 taskbar preview card reflecting global width, font size, font
+/// colour, and background colour defaults, with a Dark/Light taskbar backdrop
+/// toggle and automatic low-contrast guard.
+class _DefaultsPreviewCard extends StatelessWidget {
+  const _DefaultsPreviewCard({
+    required this.backdrop,
+    required this.taskbarBrightness,
+    required this.onBrightnessChanged,
+    required this.width,
+    required this.fontSize,
+    required this.fontColor,
+    required this.backgroundOverride,
   });
 
-  final String label;
-  final String openLabel;
-  final VoidCallback onOpen;
+  final TpTaskbarSurfaceColors backdrop;
+  final Brightness taskbarBrightness;
+  final ValueChanged<Brightness> onBrightnessChanged;
+  final int width;
+  final int fontSize;
+  final Color? fontColor;
+  final Color? backgroundOverride;
 
   @override
   Widget build(BuildContext context) {
     final TaskPinTheme theme = TaskPinTheme.of(context);
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            label,
-            style: TpTypography.body
-                .toTextStyle()
-                .copyWith(color: theme.text.primary),
-          ),
-        ),
-        TpButton(
-          label: openLabel,
-          icon: TpIcons.externalLink,
-          variant: TpButtonVariant.text,
-          onPressed: onOpen,
-        ),
+    final AppLocalizations l10n = context.l10n;
+    final TpBarContent sample = TpBarContent(
+      spans: <TpBarSpan>[
+        TpBarSpan(text: 'CPU 24%', color: fontColor, fontSize: fontSize),
+        TpBarSpan(text: 'MEM 6.4G', color: fontColor, fontSize: fontSize),
       ],
     );
-  }
-}
+    final double? lowestContrast = tpLowestContentContrast(
+      sample,
+      backdrop.surface,
+      stripBackground: backgroundOverride,
+      defaultTextColor: backdrop.defaultText,
+    );
+    final bool lowContrast = lowestContrast != null &&
+        lowestContrast < kTpMinReadableContrast;
 
-/// The config file path, selectable, in the About expander.
-class _ConfigPathRow extends ConsumerWidget {
-  const _ConfigPathRow({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final TaskPinTheme theme = TaskPinTheme.of(context);
-    String path;
-    try {
-      path = ref.watch(configRepositoryProvider).paths.configFile;
-    } on Object {
-      path = '';
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(
-          label,
-          style: TpTypography.body
-              .toTextStyle()
-              .copyWith(color: theme.text.primary),
-        ),
-        SelectableText(
-          path,
-          style: theme.metricStyle.copyWith(
-            fontSize: 12,
-            color: theme.text.secondary,
+    Widget backdropPill(Brightness value, IconData icon, String label) {
+      final bool active = taskbarBrightness == value;
+      return TpFocusRing(
+        radius: TpRadius.segment,
+        onTap: () => onBrightnessChanged(value),
+        child: Container(
+          height: 22,
+          padding: const EdgeInsets.symmetric(horizontal: TpSpacing.s8),
+          decoration: BoxDecoration(
+            color: active ? theme.bg.card : Colors.transparent,
+            borderRadius: TpRadius.segment,
+            border: Border.all(
+              color: active ? theme.stroke.card : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                icon,
+                size: 12,
+                color: active ? theme.text.primary : theme.text.tertiary,
+              ),
+              const SizedBox(width: TpSpacing.s4),
+              Text(
+                label,
+                style: TpTypography.caption.toTextStyle().copyWith(
+                      fontSize: 11,
+                      color: active ? theme.text.primary : theme.text.secondary,
+                    ),
+              ),
+            ],
           ),
         ),
-      ],
+      );
+    }
+
+    return TpSurface(
+      level: TpSurfaceLevel.card,
+      radius: TpRadius.card,
+      padding: const EdgeInsets.all(TpSpacing.s12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Wrap(
+            spacing: TpSpacing.s8,
+            runSpacing: TpSpacing.s6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Wrap(
+                spacing: TpSpacing.s8,
+                runSpacing: TpSpacing.s4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text(
+                    '${width}px · ${fontSize}pt',
+                    style: TpTypography.mono.toTextStyle(tabular: true).copyWith(
+                          fontSize: 11,
+                          color: theme.text.secondary,
+                        ),
+                  ),
+                  if (lowContrast)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: TpSpacing.s6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.stateSubtle(TpStateKind.caution),
+                        borderRadius: TpRadius.segment,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(
+                            TpIcons.warning,
+                            size: 12,
+                            color: theme.status.caution,
+                          ),
+                          const SizedBox(width: TpSpacing.s4),
+                          Text(
+                            l10n.contrastLowWarning(
+                              lowestContrast.toStringAsFixed(1),
+                            ),
+                            style: TpTypography.caption
+                                .toTextStyle(tabular: true)
+                                .copyWith(
+                                  fontSize: 11,
+                                  color: theme.status.caution,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: theme.bg.cardSecondary,
+                  borderRadius: TpRadius.control,
+                  border: Border.all(color: theme.stroke.divider),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    backdropPill(
+                      Brightness.dark,
+                      TpIcons.darkMode,
+                      l10n.taskbarDark,
+                    ),
+                    backdropPill(
+                      Brightness.light,
+                      TpIcons.lightMode,
+                      l10n.taskbarLight,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: TpSpacing.s8),
+          Container(
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: TpSpacing.s12),
+            decoration: BoxDecoration(
+              color: backdrop.surface,
+              borderRadius: TpRadius.control,
+              border: Border.all(color: theme.stroke.divider),
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: TpBarPreviewStrip(
+                  content: sample,
+                  surfacePalette: backdrop,
+                  backgroundOverride: backgroundOverride,
+                  width: width.toDouble().clamp(80, 480),
+                  height: 40,
+                  showStateStrip: false,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
